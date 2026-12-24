@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.24-1313"};
+const NS = {NWATT_BM_VERSION:"2026.12.24-1449"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";
@@ -616,7 +616,7 @@ const CSS = `
 .nwatt .me.short{background:#60a5fa}.nwatt .me.over{background:#ef4444}
 .nwatt .big{font-size:18px;font-weight:600;margin:8px 0 2px}
 .nwatt .rest{margin:0 0 10px;color:#404040}
-.nwatt .comp{margin:0 0 8px;font-weight:600;color:#b45309}
+.nwatt .comp{margin:0 0 8px;font-weight:600;color:#059669}
 .nwatt .mnav{margin-left:6px;font-size:12px;font-weight:400}
 .nwatt .mnav button{border:1px solid #e5e5e5;background:#fff;border-radius:5px;padding:0 6px;cursor:pointer;font:inherit;line-height:20px}
 .nwatt .mnav button:disabled{opacity:.35;cursor:default}

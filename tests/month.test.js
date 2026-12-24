@@ -58,6 +58,11 @@
     ok(!("bonus" in C.dayCredit({ in: "08:00", out: "21:00" })), "하루 단위 bonus 로직 없음");
   });
 
+  test("보상휴가 줄 색: 진한 초록 #059669, 굵기 600", () => {
+    ok(/\.nwatt \.comp\{[^}]*font-weight:600[^}]*color:#059669/.test(R.CSS), "render.js CSS (확장·북마크 공용)");
+    ok(!/b45309/.test(R.CSS), "예전 주황색 없음");
+  });
+
   test("보상휴가: 이번 달은 지난 날(지금까지) 초과분 기준", () => {
     const H = ["2026-12-25"];
     const recs = C.workdaysInMonth(2026, 12, H).filter((d) => d < "2026-12-10").map((date) => ({ date, in: "08:00", out: "20:00" })); // 하루 +3시간 × 7일
