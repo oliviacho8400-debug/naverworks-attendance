@@ -50,10 +50,11 @@
     const r = s.rows.find((x) => x.date === "2026-12-04");
     eq([r.in, r.out, r.remote, r.day, r.over, r.bonus], ["09:00", "18:00", true, 480, 0, false]);
     const html = R.html(s);
-    ok(html.includes("09:00 ~ 18:00 (재택)"), "표에 09:00 ~ 18:00 (재택)");
+    ok(html.includes("<td>09:00 ~ 18:00</td><td class=\"l\">재택</td><td class=\"w\">8시간</td>"), "재택 행: 09:00 ~ 18:00 | 재택 | 8시간");
     const f = s.rows.find((x) => x.date === "2026-12-11");
     eq([f.status, f.planned, s.total], ["future", "재택", 480], "미래 재택은 아직 합계에 안 들어감");
-    ok(html.includes("예정 · 재택"));
+    ok(html.includes("<td>예정</td><td>재택</td><td></td><td></td>"), "예정 행: 예정 | 재택 | 빈칸 | 빈칸");
+    ok(!/<div|<br/.test(html.split("<table>")[1].split("</table>")[0]), "표 안에 두 줄짜리 셀 없음");
   });
 
   test("오늘이 재택 + 마지막 근무일이면 퇴근 시각 계산 없이 18:00 안내", () => {

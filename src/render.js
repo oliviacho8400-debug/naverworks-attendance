@@ -23,12 +23,9 @@
 .nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}
 .nwatt .leave{font-size:16px;font-weight:700;margin:2px 0 10px;color:#ef4444}
 .nwatt table{border-collapse:collapse;width:100%;font-size:12px}
-.nwatt td{padding:5px 4px;border-bottom:1px solid #e5e5e5;vertical-align:top}
-.nwatt td.d{white-space:nowrap;width:68px}
-.nwatt td.t{white-space:nowrap}
-.nwatt td .small{color:#737373;font-size:11px}
+.nwatt td{padding:4px 5px;border-bottom:1px solid #e5e5e5;vertical-align:middle;white-space:nowrap}
 .nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}.nwatt td.zero{color:#a3a3a3}
-.nwatt td.r{white-space:nowrap}
+.nwatt td.l{color:#525252}.nwatt td.w{color:#404040}.nwatt td.r{text-align:right}
 .nwatt tr.muted td{color:#a3a3a3}
 .nwatt tr.today td{background:#fff7ed}
 .nwatt .foot{color:#a3a3a3;font-size:11px;margin-top:8px}
@@ -84,22 +81,21 @@
     return `⏱ ${bankText(s.bank)}${tail}`;
   }
 
-  // 일별 표: 날짜 / 출퇴근 (아래 작은 글씨: 휴가 종류 · 인정 시간) / 결과 문구
+  // 일별 표 (한 줄): 날짜 | 출퇴근 | 휴가 | 근무시간 | 결과
   function row(x, s) {
     const d = `<td class="d">${x.label}</td>`;
-    if (x.status === "future") return `<tr class="muted">${d}<td colspan="2">예정${x.planned ? ` · ${esc(x.planned)}` : ""}</td></tr>`;
-    if (x.status === "missing") return `<tr class="muted">${d}<td colspan="2">${x.isTodayDate ? "아직 출근 기록 없음" : "기록 없음"}</td></tr>`;
-    const leave = x.remote ? "" : esc(x.leaveLabel || x.leave || "");
-    const small = (parts) => (parts.filter(Boolean).length ? `<div class="small">${parts.filter(Boolean).join(" · ")}</div>` : "");
+    if (x.status === "future") return `<tr class="muted">${d}<td>예정</td><td>${esc(x.planned || "")}</td><td></td><td></td></tr>`;
+    if (x.status === "missing") return `<tr class="muted">${d}<td colspan="4">${x.isTodayDate ? "아직 출근 기록 없음" : "기록 없음"}</td></tr>`;
+    const leave = `<td class="l">${x.remote ? "재택" : esc(x.leaveLabel || x.leave || "")}</td>`;
     if (x.status === "today") {
-      const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근해도 돼요" : `👉 <b>${s.leaveAtText}</b>에 퇴근하면 돼요`) : "근무 중";
-      return `<tr class="today">${d}<td class="t">${esc(x.in)} ~ 근무 중${small([leave])}</td><td>${tip}</td></tr>`;
+      const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b> 퇴근`) : "근무 중";
+      return `<tr class="today">${d}<td>${esc(x.in)} ~ 근무 중</td>${leave}<td></td><td class="r">${tip}</td></tr>`;
     }
     const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "zero";
-    const time = x.remote ? `${x.in} ~ ${x.out} (재택)`
+    const time = x.remote ? `${x.in} ~ ${x.out}`
       : x.leave === "연차" ? "-"
-      : x.noOut ? `${esc(x.in)} ~ (퇴근 기록 없음)` : `${esc(x.in)} ~ ${esc(x.out)}`;
-    return `<tr>${d}<td class="t">${time}${small([leave, dur(x.day)])}</td><td class="r ${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
+      : x.noOut ? `${esc(x.in)} ~ (퇴근 누락)` : `${esc(x.in)} ~ ${esc(x.out)}`;
+    return `<tr>${d}<td>${time}</td>${leave}<td class="w">${dur(x.day)}</td><td class="r ${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
   }
 
   /** @param s computeMonth 결과, @param meta {isMock, adapterName, computedAt} */
