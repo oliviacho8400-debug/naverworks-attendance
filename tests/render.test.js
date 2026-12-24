@@ -39,7 +39,7 @@
   });
 
   test("마지막 근무일 퇴근 문구 유지", () => {
-    const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-31", holidays: DEC_HOL,
+    const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-31", holidays: DEC_HOL, earlyLeaveDays: [],
       records: [...fullMonth("2026-12-31"), { date: "2026-12-31", in: "09:40" }] });
     eq(R.leaveText(s), "🏃 오늘은 18:40에 퇴근하면 돼요");
   });
@@ -58,7 +58,7 @@
   });
 
   test("오늘이 재택 + 마지막 근무일이면 퇴근 시각 계산 없이 18:00 안내", () => {
-    const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-31", holidays: DEC_HOL,
+    const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-31", holidays: DEC_HOL, earlyLeaveDays: [],
       records: [...fullMonth("2026-12-31"), { date: "2026-12-31", in: "08:00", leave: "재택" }] });
     eq([s.remoteToday, s.leaveAtText], [true, null]);
     eq(R.leaveText(s), "🏠 오늘은 재택이라 18:00 퇴근이에요");

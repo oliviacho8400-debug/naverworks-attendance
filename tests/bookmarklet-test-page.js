@@ -37,12 +37,13 @@
     check("패널이 열림", !!host);
     check("합계 137시간 50분", text.includes("137시간 50분"), text.slice(0, 200));
     check("🔥 지금까지 1시간 50분 초과했어요", text.includes("🔥 지금까지 1시간 50분 초과했어요"));
-    check("남은 시간 문구 (미래 등록 휴가 반영)", text.includes("이번 달 26시간 10분 더 일하면 돼요") && text.includes("남은 4일 · 하루 평균 6시간 33분"), text.slice(0, 300));
+    check("남은 시간 문구 (미래 등록 휴가 반영)", text.includes("이번 달 18시간 10분 더 일하면 돼요") && text.includes("남은 3일 · 하루 평균 6시간 3분 (조기퇴근일 제외)"), text.slice(0, 300));
     const cells = (d) => { const tr = [...host.shadowRoot.querySelectorAll("tr")].find((t) => t.cells[0].textContent.startsWith(d)); return tr ? [...tr.cells].map((c) => c.textContent) : null; };
     check("한 줄 행: 12-01", JSON.stringify(cells("12-01")) === JSON.stringify(["12-01 (화)", "09:00 ~ 18:20", "", "8시간 20분", "+20분"]), JSON.stringify(cells("12-01")));
     check("한 줄 행: 12-03 오후반차", JSON.stringify(cells("12-03")) === JSON.stringify(["12-03 (목)", "08:30 ~ 13:30", "오후반차", "8시간", "0분"]), JSON.stringify(cells("12-03")));
     check("한 줄 행: 12-04 재택", JSON.stringify(cells("12-04")) === JSON.stringify(["12-04 (금)", "09:00 ~ 18:00", "재택", "8시간", "0분"]), JSON.stringify(cells("12-04")));
     check("한 줄 행: 12-28 예정 연차", JSON.stringify(cells("12-28")) === JSON.stringify(["12-28 (월)", "예정", "연차", "", ""]), JSON.stringify(cells("12-28")));
+    check("한 줄 행: 12-31 예정 조기퇴근", JSON.stringify(cells("12-31")) === JSON.stringify(["12-31 (목)", "예정", "조기퇴근", "", ""]), JSON.stringify(cells("12-31")));
     const hs = [...host.shadowRoot.querySelectorAll("table tr")].map((t) => Math.round(t.getBoundingClientRect().height));
     check("모든 행이 한 줄 높이 (줄바꿈 없음)", Math.max(...hs) - Math.min(...hs) <= 1 && Math.max(...hs) < 30, JSON.stringify([...new Set(hs)]));
     const tbl = host.shadowRoot.querySelector("table"), body = host.shadowRoot.querySelector(".body");

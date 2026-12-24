@@ -6,7 +6,7 @@
   const N = globalThis.NWNaverWorks;
   const json = globalThis.FIXTURE_COMMUTE_DEC;
 
-  const compute = (records, today) => C.computeMonth({
+  const compute = (records, today, extra = {}) => C.computeMonth({ ...extra,
     year: 2026, month: 12, today, holidays: [],
     workdays: records.filter((r) => r.workday).map((r) => r.date), records,
   });
@@ -29,8 +29,9 @@
     eq(C.hm(s.standard), "176시간 00분");
     eq(C.hm(s.total), "137시간 50분", "12/1~12/23 합계");
     eq(C.hm(s.bank), "1시간 50분", "어제까지 +1h 50m 적립");
-    eq(s.left, 5);
-    eq(C.hm(s.perDay), "7시간 38분", "남은 5일 하루 평균");
+    eq(s.left, 4, "12/24~12/30 (12/31 조기퇴근일은 18:00 인정 예상이라 제외)");
+    eq([C.dur(s.plannedCredit), C.dur(s.remaining), C.dur(s.perDay)], ["8시간", "30시간 10분", "7시간 33분"], "12/31 예상 8시간 반영");
+    eq(C.dur(compute(N.parseResponse(json), "2026-12-24", { earlyLeaveDays: [] }).perDay), "7시간 38분", "조기퇴근일 없으면 남은 5일 하루 평균");
     eq(s.rows.find((x) => x.date === "2026-12-24").status, "today");
     eq(s.leaveAtText, null);
   });
@@ -40,7 +41,9 @@
     const recs = N.parseResponse(json).map((r) =>
       r.workday && r.date >= "2026-12-24" && r.date <= "2026-12-30" ? { ...r, in: "09:00", out: "18:00" } : r);
     recs.find((r) => r.date === "2026-12-31").in = "09:00";
-    eq(compute(recs, "2026-12-31").leaveAtText, "16:10", "적립 1h 50m 만큼 일찍");
+    eq(compute(recs, "2026-12-31", { earlyLeaveDays: [] }).leaveAtText, "16:10", "적립 1h 50m 만큼 일찍 (조기퇴근 규칙 없을 때)");
+    const e = compute(recs, "2026-12-31");
+    eq([e.leaveAtText, e.leaveAfter], ["12:00", true], "조기퇴근일: 6h10m 필요 ≤ 18:00 인정 8h → 12:00 이후 퇴근");
   });
 
   test("부재 시간 → 휴가 종류 (15시 추정)", () => {
@@ -83,7 +86,7 @@
     const s = compute(recs, "2026-12-24");
     eq([C.dur(s.total), C.dur(s.bank)], ["137시간 50분", "1시간 50분"], "지난 날만");
     // 미래 등록: 12/28 연차(8h, 남은 일수에서 제외) + 12/30 오후반차(4h)
-    eq([s.plannedCredit, C.dur(s.remaining), s.left, C.dur(s.perDay)], [720, "26시간 10분", 4, "6시간 33분"]);
+    eq([s.plannedCredit, C.dur(s.remaining), s.left, C.dur(s.perDay)], [1200, "18시간 10분", 3, "6시간 3분"], "12/28 연차 + 12/30 오후반차 + 12/31 조기퇴근 예상 8h");
     const f28 = s.rows.find((x) => x.date === "2026-12-28"), f30 = s.rows.find((x) => x.date === "2026-12-30");
     eq([f28.status, f28.planned, f30.status, f30.planned], ["future", "연차", "future", "오후반차"]);
     eq(s.total, 8270, "미래 휴가는 합계에 안 들어감");
@@ -105,12 +108,12 @@
     // 오늘 12/28 근무 중, 12/29 연차, 12/30 재택, 12/31 오후반반차 (미리 등록)
     const recs = [...base, { date: "2026-12-28", in: "09:00" }, { date: "2026-12-29", leave: "연차" },
       { date: "2026-12-30", leave: "재택" }, { date: "2026-12-31", leave: "오후반반차" }];
-    const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-28", holidays: H, records: recs });
+    const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-28", holidays: H, records: recs, earlyLeaveDays: [] });
     eq([s.plannedCredit, s.remaining, s.left], [480 + 480 + 120, 4 * 480 - 1080, 2], "남은 일: 12/28, 12/31");
     eq(s.perDay, 420, "(1920 - 1080) / 2");
     eq(s.bank, 0);
     // 마지막 날(12/31) 오후반반차 등록 + 출근 중: 2시간 덜 일하면 됨
-    const last = C.computeMonth({ year: 2026, month: 12, today: "2026-12-31", holidays: H,
+    const last = C.computeMonth({ year: 2026, month: 12, today: "2026-12-31", holidays: H, earlyLeaveDays: [],
       records: [...C.workdaysInMonth(2026, 12, H).filter((d) => d < "2026-12-31").map((date) => ({ date, in: "09:00", out: "18:00" })),
         { date: "2026-12-31", in: "09:00", leave: "오후반반차" }] });
     eq(last.leaveAtText, "16:00", "09:00 + 6시간 + 점심");

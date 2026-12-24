@@ -24,7 +24,10 @@
 .nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}.nwatt .big.even{color:#16a34a}
 .nwatt .leave{font-size:16px;font-weight:700;margin:2px 0 10px;color:#ef4444}
 .nwatt table{border-collapse:collapse;width:100%;font-size:12px}
-.nwatt td{padding:4px 5px;border-bottom:1px solid #e5e5e5;vertical-align:middle;white-space:nowrap}
+.nwatt td{padding:4px 5px;border-bottom:1px solid #e5e5e5;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 열 폭 고정: 날짜 | 출퇴근 | 휴가 | 근무시간 | 결과(나머지, 오른쪽 정렬) */
+.nwatt table{table-layout:fixed}
+.nwatt col.c-d{width:74px}.nwatt col.c-t{width:104px}.nwatt col.c-l{width:112px}.nwatt col.c-w{width:80px}
 .nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}.nwatt td.zero{color:#a3a3a3}
 .nwatt td.l{color:#525252}.nwatt td.w{color:#404040}.nwatt td.r{text-align:right}
 .nwatt tr.muted td{color:#a3a3a3}
@@ -68,31 +71,34 @@
   }
   // 남은 시간 줄 아래 작은 글씨 (어중간한 줄바꿈 방지용으로 따로 둠)
   function restDetail(s) {
-    return s.remaining > 0 && s.left ? `남은 ${s.left}일 · 하루 평균 ${dur(s.perDay)}` : "";
+    if (!(s.remaining > 0 && s.left)) return "";
+    return `남은 ${s.left}일 · 하루 평균 ${dur(s.perDay)}${s.earlySkipped ? " (조기퇴근일 제외)" : ""}`;
   }
   // 오늘 퇴근 안내 (마지막 근무일)
   function leaveText(s) {
     if (s.remoteToday) return "🏠 오늘은 재택이라 18:00 퇴근이에요";
     if (s.leaveAtText == null) return null;
-    return s.need <= 0 ? "🏃 이미 다 채웠어요! 지금 퇴근해도 돼요" : `🏃 오늘은 ${s.leaveAtText}에 퇴근하면 돼요`;
+    if (s.need <= 0) return "🏃 이미 다 채웠어요! 지금 퇴근해도 돼요";
+    return s.leaveAfter ? `🏃 오늘은 ${s.leaveAtText} 이후 퇴근하면 돼요` : `🏃 오늘은 ${s.leaveAtText}에 퇴근하면 돼요`;
   }
   // 패널 제목줄 한 줄 요약. result = { summary?, error? } | null
   function headText(result) {
     if (!result) return "⏱ 근무시간 계산 중…";
     if (result.error) return "⏱ 근무시간 (오류)";
     const s = result.summary;
-    const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && s.need > 0 ? ` · 🏃 ${s.leaveAtText} 퇴근` : "";
+    const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && s.need > 0 ? ` · 🏃 ${s.leaveAtText}${s.leaveAfter ? " 이후" : ""} 퇴근` : "";
     return `⏱ ${bankText(s.bank)}${tail}`;
   }
 
   // 일별 표 (한 줄): 날짜 | 출퇴근 | 휴가 | 근무시간 | 결과
   function row(x, s) {
     const d = `<td class="d">${x.label}</td>`;
-    if (x.status === "future") return `<tr class="muted">${d}<td>예정</td><td>${esc(x.planned || "")}</td><td></td><td></td></tr>`;
+    const tag = (s1) => [s1, x.earlyDay].filter(Boolean).join(" · ");
+    if (x.status === "future") return `<tr class="muted">${d}<td>예정</td><td>${esc(tag(x.planned))}</td><td></td><td></td></tr>`;
     if (x.status === "missing") return `<tr class="muted">${d}<td colspan="4">${x.isTodayDate ? "아직 출근 기록 없음" : "기록 없음"}</td></tr>`;
-    const leave = `<td class="l">${x.remote ? "재택" : esc(x.leaveLabel || x.leave || "")}</td>`;
+    const leave = `<td class="l">${esc(tag(x.remote ? "재택" : x.leaveLabel || x.leave || ""))}</td>`;
     if (x.status === "today") {
-      const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b> 퇴근`) : "근무 중";
+      const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b>${s.leaveAfter ? " 이후" : ""} 퇴근`) : "근무 중";
       return `<tr class="today">${d}<td>${esc(x.in)} ~ 근무 중</td>${leave}<td></td><td class="r">${tip}</td></tr>`;
     }
     const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "zero";
@@ -126,7 +132,7 @@ ${meta.isMock ? `<div class="banner">⚠️ 샘플 데이터예요. 설정에서
 <div class="rest"><span class="nw">${restText(s)}</span>${restDetail(s) ? `<div class="small nw">${restDetail(s)}</div>` : ""}</div>
 ${leave}
 ${s.bonusDays ? `<div class="rest">이번 달 10시간 넘긴 날 ${s.bonusDays}일 · 휴가 생김</div>` : ""}
-<table>${s.rows.map((x) => row(x, s)).join("")}</table>
+<table><colgroup><col class="c-d"><col class="c-t"><col class="c-l"><col class="c-w"><col class="c-r"></colgroup>${s.rows.map((x) => row(x, s)).join("")}</table>
 <div class="foot">${esc(meta.adapterName || "")}${meta.computedAt ? ` · ${esc(new Date(meta.computedAt).toLocaleString("ko-KR"))} 계산` : ""}</div>
 </div>`;
   }

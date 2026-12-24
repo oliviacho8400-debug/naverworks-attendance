@@ -1,6 +1,7 @@
 // node 가 있으면: node tests/run-node.js
 require("../src/holidays.js");
 require("../src/calc.js");
+require("../src/early-leave.js");
 require("../src/adapters/naverworks.js");
 require("../src/render.js");
 require("./fixtures/commute-dec.js");
@@ -9,6 +10,7 @@ require("./harness.js");
 require("./calc.test.js");
 require("./naverworks.test.js");
 require("./render.test.js");
+require("./early.test.js");
 
 globalThis.T.run().then((results) => {
   for (const r of results) console.log(`${r.ok ? "✔" : "✘"} ${r.name}${r.ok ? "" : `\n    ${r.error}`}`);

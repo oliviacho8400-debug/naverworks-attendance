@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.24-1117"};
+const NS = {NWATT_BM_VERSION:"2026.12.24-1124"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";
@@ -118,6 +118,9 @@ const LUNCH_END = 780; // 13:00
 const CREDIT = { 연차: 480, 재택: 480, 반차: 240, 오전반차: 240, 오후반차: 240, 반반차: 120, 오전반반차: 120, 오후반반차: 120 };
 const FULL_DAY = ["연차", "재택"]; // 8시간 고정, 초과 인정 없음
 const REMOTE_IN = "09:00", REMOTE_OUT = "18:00"; // 재택 고정 근무시간
+const DEFAULT_IN = 540; // 출근 전 예상 계산용 09:00
+const EARLIEST_IN = 480; // 출근은 08:00 부터 인정 (그 전에 찍어도 08:00 출근으로 계산·표시)
+const clampIn = (t) => (t && toMin(t) < EARLIEST_IN ? "08:00" : t);
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
 const isFullDay = (r) => FULL_DAY.includes(r.leave);
 
@@ -135,18 +138,39 @@ const weekday = (iso) => { const [y, m, d] = iso.split("-").map(Number); return 
 
 const lunchOverlap = (a, b) => Math.max(0, Math.min(b, LUNCH_END) - Math.max(a, LUNCH_START));
 
-function workedMinutes(r) {
+const earlyOut = (out, early) => {
+if (!early) return out;
+const e = toMin(early.earliestOut), c = toMin(early.creditedOut);
+return out >= e && out < c ? c : out;
+};
+
+function workedMinutes(r, early) {
 if (!r || !r.in || !r.out) return 0;
-const a = toMin(r.in), b = toMin(r.out);
+const a = toMin(clampIn(r.in)), b = earlyOut(toMin(r.out), early);
 return b - a - lunchOverlap(a, b);
 }
 
-function dayCredit(r) {
+function dayCredit(r, early) {
 const credit = r.leaveMinutes != null ? r.leaveMinutes : CREDIT[r.leave] || 0;
-let worked = workedMinutes(r);
+let worked = workedMinutes(r, early);
+let earlyApplied = !!(early && r.in && r.out && earlyOut(toMin(r.out), early) !== toMin(r.out));
+if (early && !r.in && r.leave && r.leave.startsWith("오전")) {
+worked = toMin(early.creditedOut) - LUNCH_END;
+earlyApplied = true;
+}
 if (r.leave && r.leave.startsWith("오후")) worked = Math.min(worked, DAY - credit);
 const day = isFullDay(r) ? credit : worked + credit;
-return { worked, credit, day, over: day - DAY, bonus: day > CAP };
+return { worked, credit, day, over: day - DAY, bonus: day > CAP, earlyApplied };
+}
+
+function earlyExpected(r, early) {
+if (r && isFullDay(r)) return dayCredit(r).credit;
+if (r && !r.in && r.leave && r.leave.startsWith("오전")) return dayCredit(r, early).day;
+const credit = r ? (r.leaveMinutes != null ? r.leaveMinutes : CREDIT[r.leave] || 0) : 0;
+const a = r && r.in ? toMin(clampIn(r.in)) : DEFAULT_IN, c = toMin(early.creditedOut);
+let worked = Math.max(0, c - a - lunchOverlap(a, c));
+if (r && r.leave && r.leave.startsWith("오후")) worked = Math.min(worked, DAY - credit);
+return worked + credit;
 }
 
 function monthRange(year, month) {
@@ -187,24 +211,29 @@ const workdays = Array.isArray(input.workdays) ? [...input.workdays].sort() : wo
 const standard = workdays.length * DAY;
 const lastDay = workdays[workdays.length - 1] || null;
 const byDate = {};
-for (const r of input.records || []) if (r && r.date) byDate[r.date] = r;
+for (const r of input.records || []) if (r && r.date) byDate[r.date] = r.in && clampIn(r.in) !== r.in ? { ...r, in: clampIn(r.in), inRaw: r.in } : r;
+const earlyList = input.earlyLeaveDays || (root.NWEarlyLeave && root.NWEarlyLeave.DEFAULT) || [];
+const earlyBy = {};
+for (const e of earlyList) earlyBy[e.date] = e;
 
 let total = 0;
 const rows = [];
 for (const date of workdays) {
 const r = byDate[date];
+const early = earlyBy[date] || null;
+const earlyDay = early ? early.name || "조기퇴근" : null;
 const label = `${date.slice(5)} (${WD[weekday(date)]})`;
 if (!r || (!r.in && !r.leave) || date > today) {
-const plan = r && date > today && r.leave ? dayCredit(r).credit : 0;
+const plan = date > today ? (early ? earlyExpected(r && (r.in || r.leave) ? r : null, early) : r && r.leave ? dayCredit(r).credit : 0) : 0;
 rows.push({
 date, label, status: date > today ? "future" : "missing", isTodayDate: date === today,
-planned: plan ? r.leaveLabel || r.leave : null,
-plannedCredit: plan, plannedFull: plan >= DAY,
+planned: r && date > today && r.leave ? r.leaveLabel || r.leave : null,
+plannedCredit: plan, plannedFull: plan >= DAY || (!!early && date > today), earlyDay,
 });
 continue;
 }
-const c = dayCredit(r);
-const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, ...c };
+const c = dayCredit(r, early);
+const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, earlyDay, ...c };
 if (r.leave === "재택") Object.assign(base, { in: REMOTE_IN, out: REMOTE_OUT, remote: true });
 if (inProgress(r, today)) {
 rows.push({ ...base, status: "today" });
@@ -214,11 +243,18 @@ total += c.day;
 }
 }
 
-let leaveAt = null, need = null;
+let leaveAt = null, need = null, leaveAfter = false;
 const todayRow = rows.find((x) => x.status === "today");
 if (todayRow && today === lastDay) {
 need = standard - total - (todayRow.credit || 0);
 leaveAt = leaveTime(toMin(todayRow.in), need);
+const early = earlyBy[today];
+if (early && need > 0) {
+const a = toMin(todayRow.in), c = toMin(early.creditedOut);
+let credited = Math.max(0, c - a - lunchOverlap(a, c));
+if (todayRow.leave && todayRow.leave.startsWith("오후")) credited = Math.min(credited, DAY - todayRow.credit);
+if (need <= credited) { leaveAt = Math.max(toMin(early.earliestOut), a); leaveAfter = true; }
+}
 }
 
 const remoteToday = today === lastDay && !!(byDate[today] && byDate[today].leave === "재택");
@@ -227,9 +263,12 @@ const diff = total - standard;
 const pastStandard = workdays.filter((d) => d < today).length * DAY;
 const pastTotal = rows.filter((x) => x.status === "done" && x.date < today).reduce((a, x) => a + x.day, 0);
 const bank = pastTotal - pastStandard;
-const plannedCredit = rows.reduce((a, x) => a + (x.status === "future" ? x.plannedCredit : x.status === "today" ? x.credit : 0), 0);
+const todayPlan = (x) => (x.earlyDay ? earlyExpected(byDate[x.date], earlyBy[x.date]) : x.credit);
+const plannedCredit = rows.reduce((a, x) => a + (x.status === "future" ? x.plannedCredit : x.status === "today" ? todayPlan(x) : 0), 0);
 const remaining = Math.max(0, standard - total - plannedCredit);
-const left = rows.filter((x) => x.date >= today && !(x.plannedFull || (x.date === today && isFullDay(x)))).length;
+const skip = (x) => x.plannedFull || (x.date === today && isFullDay(x)) || (x.earlyDay && x.status === "today");
+const left = rows.filter((x) => x.date >= today && !skip(x)).length;
+const earlySkipped = rows.filter((x) => x.date >= today && x.earlyDay && (x.status === "future" || x.status === "today")).length;
 const perDay = left ? Math.round(remaining / left) : 0;
 return {
 year, month, today, start, end,
@@ -238,7 +277,8 @@ lastWorkday: lastDay,
 standard, total, diff,
 state: diff < 0 ? "short" : "over",
 pastStandard, pastTotal, bank,
-left, remaining, perDay, plannedCredit,
+left, remaining, perDay, plannedCredit, earlySkipped,
+leaveAfter, // true 면 "leaveAtText 이후 퇴근하면 돼요" (조기퇴근일)
 bonusDays: rows.filter((x) => x.status === "done" && x.bonus).length,
 rows,
 need,
@@ -251,9 +291,19 @@ remoteToday,
 const api = {
 DAY, CAP, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
 toMin, hm, dur, clock, lunchOverlap, workedMinutes, dayCredit,
-monthRange, workdaysInMonth, leaveTime, computeMonth,
+monthRange, workdaysInMonth, leaveTime, computeMonth, earlyExpected,
 };
 root.NWCalc = api;
+if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+(function (root) {
+"use strict";
+const DEFAULT = [
+{ date: "2026-12-31", earliestOut: "12:00", creditedOut: "18:00", name: "조기퇴근" }, // 전사 조기퇴근 공지
+];
+const api = { DEFAULT };
+root.NWEarlyLeave = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
 
@@ -560,7 +610,10 @@ const CSS = `
 .nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}.nwatt .big.even{color:#16a34a}
 .nwatt .leave{font-size:16px;font-weight:700;margin:2px 0 10px;color:#ef4444}
 .nwatt table{border-collapse:collapse;width:100%;font-size:12px}
-.nwatt td{padding:4px 5px;border-bottom:1px solid #e5e5e5;vertical-align:middle;white-space:nowrap}
+.nwatt td{padding:4px 5px;border-bottom:1px solid #e5e5e5;vertical-align:middle;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* 열 폭 고정: 날짜 | 출퇴근 | 휴가 | 근무시간 | 결과(나머지, 오른쪽 정렬) */
+.nwatt table{table-layout:fixed}
+.nwatt col.c-d{width:74px}.nwatt col.c-t{width:104px}.nwatt col.c-l{width:112px}.nwatt col.c-w{width:80px}
 .nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}.nwatt td.zero{color:#a3a3a3}
 .nwatt td.l{color:#525252}.nwatt td.w{color:#404040}.nwatt td.r{text-align:right}
 .nwatt tr.muted td{color:#a3a3a3}
@@ -597,28 +650,31 @@ if (s.remaining <= 0) return s.diff > 0 ? `🎉 이번 달 다 채웠어요 (${d
 return `이번 달 ${dur(s.remaining)} 더 일하면 돼요`;
 }
 function restDetail(s) {
-return s.remaining > 0 && s.left ? `남은 ${s.left}일 · 하루 평균 ${dur(s.perDay)}` : "";
+if (!(s.remaining > 0 && s.left)) return "";
+return `남은 ${s.left}일 · 하루 평균 ${dur(s.perDay)}${s.earlySkipped ? " (조기퇴근일 제외)" : ""}`;
 }
 function leaveText(s) {
 if (s.remoteToday) return "🏠 오늘은 재택이라 18:00 퇴근이에요";
 if (s.leaveAtText == null) return null;
-return s.need <= 0 ? "🏃 이미 다 채웠어요! 지금 퇴근해도 돼요" : `🏃 오늘은 ${s.leaveAtText}에 퇴근하면 돼요`;
+if (s.need <= 0) return "🏃 이미 다 채웠어요! 지금 퇴근해도 돼요";
+return s.leaveAfter ? `🏃 오늘은 ${s.leaveAtText} 이후 퇴근하면 돼요` : `🏃 오늘은 ${s.leaveAtText}에 퇴근하면 돼요`;
 }
 function headText(result) {
 if (!result) return "⏱ 근무시간 계산 중…";
 if (result.error) return "⏱ 근무시간 (오류)";
 const s = result.summary;
-const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && s.need > 0 ? ` · 🏃 ${s.leaveAtText} 퇴근` : "";
+const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && s.need > 0 ? ` · 🏃 ${s.leaveAtText}${s.leaveAfter ? " 이후" : ""} 퇴근` : "";
 return `⏱ ${bankText(s.bank)}${tail}`;
 }
 
 function row(x, s) {
 const d = `<td class="d">${x.label}</td>`;
-if (x.status === "future") return `<tr class="muted">${d}<td>예정</td><td>${esc(x.planned || "")}</td><td></td><td></td></tr>`;
+const tag = (s1) => [s1, x.earlyDay].filter(Boolean).join(" · ");
+if (x.status === "future") return `<tr class="muted">${d}<td>예정</td><td>${esc(tag(x.planned))}</td><td></td><td></td></tr>`;
 if (x.status === "missing") return `<tr class="muted">${d}<td colspan="4">${x.isTodayDate ? "아직 출근 기록 없음" : "기록 없음"}</td></tr>`;
-const leave = `<td class="l">${x.remote ? "재택" : esc(x.leaveLabel || x.leave || "")}</td>`;
+const leave = `<td class="l">${esc(tag(x.remote ? "재택" : x.leaveLabel || x.leave || ""))}</td>`;
 if (x.status === "today") {
-const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b> 퇴근`) : "근무 중";
+const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b>${s.leaveAfter ? " 이후" : ""} 퇴근`) : "근무 중";
 return `<tr class="today">${d}<td>${esc(x.in)} ~ 근무 중</td>${leave}<td></td><td class="r">${tip}</td></tr>`;
 }
 const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "zero";
@@ -649,7 +705,7 @@ ${meta.isMock ? `<div class="banner">⚠️ 샘플 데이터예요. 설정에서
 <div class="rest"><span class="nw">${restText(s)}</span>${restDetail(s) ? `<div class="small nw">${restDetail(s)}</div>` : ""}</div>
 ${leave}
 ${s.bonusDays ? `<div class="rest">이번 달 10시간 넘긴 날 ${s.bonusDays}일 · 휴가 생김</div>` : ""}
-<table>${s.rows.map((x) => row(x, s)).join("")}</table>
+<table><colgroup><col class="c-d"><col class="c-t"><col class="c-l"><col class="c-w"><col class="c-r"></colgroup>${s.rows.map((x) => row(x, s)).join("")}</table>
 <div class="foot">${esc(meta.adapterName || "")}${meta.computedAt ? ` · ${esc(new Date(meta.computedAt).toLocaleString("ko-KR"))} 계산` : ""}</div>
 </div>`;
 }

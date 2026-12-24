@@ -26,6 +26,7 @@ $files = @(
   "bookmarklet\shim.js",
   "src\holidays.js",
   "src\calc.js",
+  "src\early-leave.js",
   "src\settings.js",
   "src\adapters\index.js",
   "src\adapters\naverworks.js",

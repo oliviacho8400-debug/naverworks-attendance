@@ -67,7 +67,7 @@
     eq(s.total, 540);
     eq(s.rows[1].status, "today");
     eq(s.rows[2].status, "future");
-    eq([s.bank, s.left], [60, 21], "어제까지 +1h, 남은 21일(오늘 포함)");
+    eq([s.bank, s.left], [60, 20], "어제까지 +1h, 남은 20일 (오늘 포함, 12/31 조기퇴근일 제외)");
     eq(s.leaveAtText, null, "마지막 근무일이 아니면 퇴근 시각 안내 없음");
   });
 
@@ -79,7 +79,7 @@
 
   test("마지막 근무일: 출근 + 남은 시간 + 점심 겹침", () => {
     const at = (inT, extra) => C.computeMonth({
-      year: 2026, month: 12, today: "2026-12-31", holidays: DEC_HOL,
+      year: 2026, month: 12, today: "2026-12-31", holidays: DEC_HOL, earlyLeaveDays: [],
       records: [...fullMonth("2026-12-31", extra), { date: "2026-12-31", in: inT }],
     });
     eq(at("09:00").leaveAtText, "18:00");
@@ -93,7 +93,7 @@
 
   test("오늘 오후 반차면 휴가 시간만큼 덜 일해도 됨", () => {
     const s = C.computeMonth({
-      year: 2026, month: 12, today: "2026-12-31", holidays: DEC_HOL,
+      year: 2026, month: 12, today: "2026-12-31", holidays: DEC_HOL, earlyLeaveDays: [],
       records: [...fullMonth("2026-12-31"), { date: "2026-12-31", in: "08:00", leave: "오후반차" }],
     });
     eq(s.leaveAtText, "12:00");
