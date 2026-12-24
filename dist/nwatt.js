@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.24-1449"};
+const NS = {NWATT_BM_VERSION:"2026.12.24-1529"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";
@@ -120,6 +120,8 @@ const FULL_DAY = ["연차", "재택"]; // 8시간 고정, 초과 인정 없음
 const REMOTE_IN = "09:00", REMOTE_OUT = "18:00"; // 재택 고정 근무시간
 const DEFAULT_IN = 540; // 출근 전 예상 계산용 09:00
 const EARLIEST_IN = 480; // 출근은 08:00 부터 인정 (그 전에 찍어도 08:00 출근으로 계산·표시)
+const EARLIEST_OUT = "16:00"; // 퇴근은 16:00 부터 가능 (마지막 날 퇴근 안내에만 적용. 오후 휴가·조기퇴근일 예외)
+const LATEST_IN = "10:00"; // 출근은 10:00 까지 (넘으면 표에 표시만. 오전 반차·반반차 날 예외)
 const clampIn = (t) => (t && toMin(t) < EARLIEST_IN ? "08:00" : t);
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
 const isFullDay = (r) => FULL_DAY.includes(r.leave);
@@ -200,7 +202,8 @@ return start + n + lunchOverlap(start, end);
 const inProgress = (r, today) => r.date === today && !!r.in && !r.out && !isFullDay(r);
 
 /**
-* @param {{year:number, month:number, today:string, holidays?:string[], workdays?:string[], records?:object[]}} input
+* @param {{year:number, month:number, today:string, holidays?:string[], workdays?:string[], records?:object[], nowMin?:number, earlyLeaveDays?:object[]}} input
+*   nowMin = 지금 시각(분). 다 채운 날 16:00 이 지났으면 "지금 퇴근해도 돼요" 판단용
 *   month 는 1~12, today 는 "YYYY-MM-DD".
 *   workdays 를 주면(예: 네이버 웍스 API 의 dayTpCd=WORK) 그걸 근무일로 쓰고, 없으면 주말·holidays 로 계산.
 */
@@ -235,6 +238,7 @@ continue;
 const c = dayCredit(r, early);
 const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, earlyDay, ...c };
 if (r.leave === "재택") Object.assign(base, { in: REMOTE_IN, out: REMOTE_OUT, remote: true });
+base.lateIn = !!r.in && !base.remote && !isFullDay(r) && !(r.leave && r.leave.startsWith("오전")) && toMin(r.in) > toMin(LATEST_IN);
 if (inProgress(r, today)) {
 rows.push({ ...base, status: "today" });
 } else {
@@ -243,21 +247,30 @@ total += c.day;
 }
 }
 
-let leaveAt = null, need = null, leaveAfter = false;
+let leaveAt = null, need = null, leaveAfter = false, canLeaveNow = false;
 const todayRow = rows.find((x) => x.status === "today");
-if (todayRow && today === lastDay) {
-need = standard - total - (todayRow.credit || 0);
-leaveAt = leaveTime(toMin(todayRow.in), need);
+const lastAttend = [...workdays].reverse().find((d) => !(byDate[d] && byDate[d].leave === "연차")) || null;
+if (todayRow && today === lastAttend) {
+const after = rows.filter((x) => x.date > today && x.status === "future").reduce((s2, x) => s2 + (x.plannedCredit || 0), 0);
+need = standard - total - (todayRow.credit || 0) - after;
+const a = toMin(todayRow.in);
+leaveAt = leaveTime(a, need);
 const early = earlyBy[today];
+const pmLeave = !!(todayRow.leave && todayRow.leave.startsWith("오후"));
+const minOut = early ? toMin(early.earliestOut) : pmLeave ? null : toMin(EARLIEST_OUT);
 if (early && need > 0) {
-const a = toMin(todayRow.in), c = toMin(early.creditedOut);
+const c = toMin(early.creditedOut);
 let credited = Math.max(0, c - a - lunchOverlap(a, c));
-if (todayRow.leave && todayRow.leave.startsWith("오후")) credited = Math.min(credited, DAY - todayRow.credit);
-if (need <= credited) { leaveAt = Math.max(toMin(early.earliestOut), a); leaveAfter = true; }
+if (pmLeave) credited = Math.min(credited, DAY - todayRow.credit);
+if (need <= credited) { leaveAt = Math.max(minOut, a); leaveAfter = true; }
+} else if (minOut != null && leaveAt < minOut) {
+leaveAt = Math.max(minOut, a);
+leaveAfter = true;
 }
+canLeaveNow = need <= 0 && input.nowMin != null && input.nowMin >= leaveAt;
 }
 
-const remoteToday = today === lastDay && !!(byDate[today] && byDate[today].leave === "재택");
+const remoteToday = today === lastAttend && !!(byDate[today] && byDate[today].leave === "재택");
 
 const diff = total - standard;
 const pastStandard = workdays.filter((d) => d < today).length * DAY;
@@ -274,11 +287,13 @@ return {
 year, month, today, start, end,
 workdayCount: workdays.length,
 lastWorkday: lastDay,
+lastAttendDay: lastAttend, // 퇴근 시각 안내가 나오는 날
 standard, total, diff,
 state: diff < 0 ? "short" : "over",
 pastStandard, pastTotal, bank,
 left, remaining, perDay, plannedCredit, earlySkipped,
-leaveAfter, // true 면 "leaveAtText 이후 퇴근하면 돼요" (조기퇴근일)
+leaveAfter, // true 면 "leaveAtText 이후 퇴근하면 돼요" (16:00 제한 또는 조기퇴근일)
+canLeaveNow, // 다 채웠고 지금 시각이 이미 퇴근 가능 시각을 지남
 isPast: today > end, // 지난 달: 모든 날이 지났으므로 bank 가 그 달 최종 결과
 compLeave: Math.max(0, bank - COMP_THRESHOLD), // 보상휴가 = max(0, 지금까지 초과분 - 10시간). 지난 달이면 그 달 최종 초과분 기준
 rows,
@@ -300,7 +315,7 @@ return out;
 }
 
 const api = {
-DAY, COMP_THRESHOLD, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
+DAY, COMP_THRESHOLD, EARLIEST_OUT, LATEST_IN, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
 toMin, hm, dur, clock, lunchOverlap, workedMinutes, dayCredit,
 monthRange, workdaysInMonth, leaveTime, computeMonth, earlyExpected, recentMonths,
 };
@@ -632,6 +647,7 @@ const CSS = `
 .nwatt col.c-d{width:74px}.nwatt col.c-t{width:104px}.nwatt col.c-l{width:112px}.nwatt col.c-w{width:80px}
 .nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}.nwatt td.zero{color:#a3a3a3}
 .nwatt td.l{color:#525252}.nwatt td.w{color:#404040}.nwatt td.r{text-align:right}
+.nwatt .late{color:#ea580c;font-weight:600}.nwatt .lt{color:#ea580c;font-size:11px}
 .nwatt tr.muted td{color:#a3a3a3}
 .nwatt tr.today td{background:#fff7ed}
 .nwatt .foot{color:#a3a3a3;font-size:11px;margin-top:8px}
@@ -687,14 +703,16 @@ return `남은 ${s.left}일 · 하루 평균 ${dur(s.perDay)}${s.earlySkipped ? 
 function leaveText(s) {
 if (s.remoteToday) return "🏠 오늘은 재택이라 18:00 퇴근이에요";
 if (s.leaveAtText == null) return null;
-if (s.need <= 0) return "🏃 이미 다 채웠어요! 지금 퇴근해도 돼요";
+const waitOut = s.leaveAfter && !s.canLeaveNow;
+if (s.need <= 0) return waitOut ? `🏃 이미 다 채웠어요! ${s.leaveAtText} 이후 퇴근하면 돼요` : "🏃 이미 다 채웠어요! 지금 퇴근해도 돼요";
 return s.leaveAfter ? `🏃 오늘은 ${s.leaveAtText} 이후 퇴근하면 돼요` : `🏃 오늘은 ${s.leaveAtText}에 퇴근하면 돼요`;
 }
 function headText(result) {
 if (!result) return "⏱ 근무시간 계산 중…";
 if (result.error) return "⏱ 근무시간 (오류)";
 const s = result.summary;
-const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && s.need > 0 ? ` · 🏃 ${s.leaveAtText}${s.leaveAfter ? " 이후" : ""} 퇴근` : "";
+const waitOut = s.leaveAfter && !s.canLeaveNow;
+const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && (s.need > 0 || waitOut) ? ` · 🏃 ${s.leaveAtText}${s.leaveAfter ? " 이후" : ""} 퇴근` : "";
 return `⏱ ${summaryText(s)}${s.isPast ? "" : tail}`;
 }
 
@@ -703,15 +721,18 @@ const d = `<td class="d">${x.label}</td>`;
 const tag = (s1) => [s1, x.earlyDay].filter(Boolean).join(" · ");
 if (x.status === "future") return `<tr class="muted">${d}<td>예정</td><td>${esc(tag(x.planned))}</td><td></td><td></td></tr>`;
 if (x.status === "missing") return `<tr class="muted">${d}<td colspan="4">${x.isTodayDate ? "아직 출근 기록 없음" : "기록 없음"}</td></tr>`;
-const leave = `<td class="l">${esc(tag(x.remote ? "재택" : x.leaveLabel || x.leave || ""))}</td>`;
+const lateTag = x.lateIn ? `<span class="lt">10시 이후 출근</span>` : "";
+const leaveTxt = esc(tag(x.remote ? "재택" : x.leaveLabel || x.leave || ""));
+const leave = `<td class="l">${leaveTxt}${leaveTxt && lateTag ? " · " : ""}${lateTag}</td>`;
+const inT = x.lateIn ? `<span class="late">${esc(x.in)}</span>` : esc(x.in);
 if (x.status === "today") {
-const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b>${s.leaveAfter ? " 이후" : ""} 퇴근`) : "근무 중";
-return `<tr class="today">${d}<td>${esc(x.in)} ~ 근무 중</td>${leave}<td></td><td class="r">${tip}</td></tr>`;
+const tip = s.leaveAtText ? (s.need <= 0 && !(s.leaveAfter && !s.canLeaveNow) ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b>${s.leaveAfter ? " 이후" : ""} 퇴근`) : "근무 중";
+return `<tr class="today">${d}<td>${inT} ~ 근무 중</td>${leave}<td></td><td class="r">${tip}</td></tr>`;
 }
 const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "zero";
 const time = x.remote ? `${x.in} ~ ${x.out}`
 : x.leave === "연차" ? "-"
-: x.noOut ? `${esc(x.in)} ~ (퇴근 누락)` : `${esc(x.in)} ~ ${esc(x.out)}`;
+: x.noOut ? `${inT} ~ (퇴근 누락)` : `${inT} ~ ${esc(x.out)}`;
 return `<tr>${d}<td>${time}</td>${leave}<td class="w">${dur(x.day)}</td><td class="r ${cls}">${dayText(x.over)}</td></tr>`;
 }
 
@@ -794,7 +815,7 @@ meta.monthNav = { options: NWCalc.recentMonths(today), value: `${year}-${String(
 try {
 const records = await adapter.fetchMonthRecords(year, month, { today, holidays });
 const workdays = records.some((r) => typeof r.workday === "boolean") ? records.filter((r) => r.workday).map((r) => r.date) : undefined;
-last = { summary: NWCalc.computeMonth({ year, month, today, holidays, workdays, records }), meta };
+last = { summary: NWCalc.computeMonth({ year, month, today, holidays, workdays, records, nowMin: now.getHours() * 60 + now.getMinutes() }), meta };
 } catch (err) {
 last = { error: String((err && err.message) || err), meta };
 }

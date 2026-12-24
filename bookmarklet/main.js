@@ -35,7 +35,7 @@
     try {
       const records = await adapter.fetchMonthRecords(year, month, { today, holidays });
       const workdays = records.some((r) => typeof r.workday === "boolean") ? records.filter((r) => r.workday).map((r) => r.date) : undefined;
-      last = { summary: NWCalc.computeMonth({ year, month, today, holidays, workdays, records }), meta };
+      last = { summary: NWCalc.computeMonth({ year, month, today, holidays, workdays, records, nowMin: now.getHours() * 60 + now.getMinutes() }), meta };
     } catch (err) {
       last = { error: String((err && err.message) || err), meta };
     }

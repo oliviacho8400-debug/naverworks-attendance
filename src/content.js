@@ -24,7 +24,7 @@
       const records = await adapter.fetchMonthRecords(year, month, { today, holidays });
       // 어댑터가 날짜별 근무일 여부(workday)를 주면 그걸 근무일로 사용 (공휴일 목록보다 우선)
       const workdays = records.some((r) => typeof r.workday === "boolean") ? records.filter((r) => r.workday).map((r) => r.date) : undefined;
-      const summary = NWCalc.computeMonth({ year, month, today, holidays, workdays, records });
+      const summary = NWCalc.computeMonth({ year, month, today, holidays, workdays, records, nowMin: now.getHours() * 60 + now.getMinutes() });
       last = { summary, meta };
       if (!sel) chrome.storage.local.set({ lastResult: last }); // 팝업용 캐시 (이번 달만, 로컬에만)
     } catch (err) {

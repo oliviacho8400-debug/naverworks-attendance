@@ -17,6 +17,8 @@
   const REMOTE_IN = "09:00", REMOTE_OUT = "18:00"; // 재택 고정 근무시간
   const DEFAULT_IN = 540; // 출근 전 예상 계산용 09:00
   const EARLIEST_IN = 480; // 출근은 08:00 부터 인정 (그 전에 찍어도 08:00 출근으로 계산·표시)
+  const EARLIEST_OUT = "16:00"; // 퇴근은 16:00 부터 가능 (마지막 날 퇴근 안내에만 적용. 오후 휴가·조기퇴근일 예외)
+  const LATEST_IN = "10:00"; // 출근은 10:00 까지 (넘으면 표에 표시만. 오전 반차·반반차 날 예외)
   const clampIn = (t) => (t && toMin(t) < EARLIEST_IN ? "08:00" : t);
   const WD = ["일", "월", "화", "수", "목", "금", "토"];
   const isFullDay = (r) => FULL_DAY.includes(r.leave);
@@ -109,7 +111,8 @@
   const inProgress = (r, today) => r.date === today && !!r.in && !r.out && !isFullDay(r);
 
   /**
-   * @param {{year:number, month:number, today:string, holidays?:string[], workdays?:string[], records?:object[]}} input
+   * @param {{year:number, month:number, today:string, holidays?:string[], workdays?:string[], records?:object[], nowMin?:number, earlyLeaveDays?:object[]}} input
+   *   nowMin = 지금 시각(분). 다 채운 날 16:00 이 지났으면 "지금 퇴근해도 돼요" 판단용
    *   month 는 1~12, today 는 "YYYY-MM-DD".
    *   workdays 를 주면(예: 네이버 웍스 API 의 dayTpCd=WORK) 그걸 근무일로 쓰고, 없으면 주말·holidays 로 계산.
    */
@@ -150,6 +153,8 @@
       const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, earlyDay, ...c };
       // 재택은 09:00~18:00 고정 (출퇴근 기록 무시)
       if (r.leave === "재택") Object.assign(base, { in: REMOTE_IN, out: REMOTE_OUT, remote: true });
+      // 10:00 넘어 출근(10:01~) 표시용. 오전 반차·반반차 날, 재택·연차는 대상 아님. 근무시간 계산에는 영향 없음
+      base.lateIn = !!r.in && !base.remote && !isFullDay(r) && !(r.leave && r.leave.startsWith("오전")) && toMin(r.in) > toMin(LATEST_IN);
       if (inProgress(r, today)) {
         rows.push({ ...base, status: "today" });
       } else {
@@ -158,24 +163,38 @@
       }
     }
 
-    // 그 달 마지막 근무일이 오늘이고 근무 중이면: 몇 시에 퇴근하면 되나
-    let leaveAt = null, need = null, leaveAfter = false;
+    // 그 달 마지막 출근일이 오늘이고 근무 중이면: 몇 시에 퇴근하면 되나
+    let leaveAt = null, need = null, leaveAfter = false, canLeaveNow = false;
     const todayRow = rows.find((x) => x.status === "today");
-    if (todayRow && today === lastDay) {
-      need = standard - total - (todayRow.credit || 0);
-      leaveAt = leaveTime(toMin(todayRow.in), need);
-      // 조기퇴근일: creditedOut 인정으로 다 채워지면 "earliestOut 이후 퇴근하면 돼요"
+    // 마지막 출근일: 그 달 근무일 중 종일 연차가 아닌 마지막 날 (재택·반차·반반차 날도 출근일)
+    const lastAttend = [...workdays].reverse().find((d) => !(byDate[d] && byDate[d].leave === "연차")) || null;
+    if (todayRow && today === lastAttend) {
+      // 마지막 출근일 뒤에 남은 (미리 등록한) 연차 시간은 이미 채운 것으로 본다
+      const after = rows.filter((x) => x.date > today && x.status === "future").reduce((s2, x) => s2 + (x.plannedCredit || 0), 0);
+      need = standard - total - (todayRow.credit || 0) - after;
+      const a = toMin(todayRow.in);
+      leaveAt = leaveTime(a, need);
       const early = earlyBy[today];
+      const pmLeave = !!(todayRow.leave && todayRow.leave.startsWith("오후"));
+      // 이 시각 전에는 퇴근할 수 없음: 조기퇴근일은 그 날 규칙(earliestOut), 오후 휴가 날은 휴가 시작이 곧 퇴근이라 제한 없음
+      const minOut = early ? toMin(early.earliestOut) : pmLeave ? null : toMin(EARLIEST_OUT);
       if (early && need > 0) {
-        const a = toMin(todayRow.in), c = toMin(early.creditedOut);
+        // 조기퇴근일: creditedOut 인정으로 다 채워지면 "earliestOut 이후 퇴근하면 돼요"
+        const c = toMin(early.creditedOut);
         let credited = Math.max(0, c - a - lunchOverlap(a, c));
-        if (todayRow.leave && todayRow.leave.startsWith("오후")) credited = Math.min(credited, DAY - todayRow.credit);
-        if (need <= credited) { leaveAt = Math.max(toMin(early.earliestOut), a); leaveAfter = true; }
+        if (pmLeave) credited = Math.min(credited, DAY - todayRow.credit);
+        if (need <= credited) { leaveAt = Math.max(minOut, a); leaveAfter = true; }
+      } else if (minOut != null && leaveAt < minOut) {
+        // 계산된 시각이 퇴근 가능 시각(16:00) 전이면 "16:00 이후 퇴근하면 돼요" (다 채운 경우 포함)
+        leaveAt = Math.max(minOut, a);
+        leaveAfter = true;
       }
+      // 지금 시각(input.nowMin)이 이미 그 시각을 지났으면 "지금 퇴근해도 돼요"
+      canLeaveNow = need <= 0 && input.nowMin != null && input.nowMin >= leaveAt;
     }
 
-    // 마지막 근무일이 오늘이고 재택이면 퇴근 시각 계산 없이 18:00
-    const remoteToday = today === lastDay && !!(byDate[today] && byDate[today].leave === "재택");
+    // 마지막 출근일이 오늘이고 재택이면 퇴근 시각 계산 없이 18:00
+    const remoteToday = today === lastAttend && !!(byDate[today] && byDate[today].leave === "재택");
 
     const diff = total - standard;
     // 어제까지(오늘 제외) 표준 대비 적립/부족
@@ -196,11 +215,13 @@
       year, month, today, start, end,
       workdayCount: workdays.length,
       lastWorkday: lastDay,
+      lastAttendDay: lastAttend, // 퇴근 시각 안내가 나오는 날
       standard, total, diff,
       state: diff < 0 ? "short" : "over",
       pastStandard, pastTotal, bank,
       left, remaining, perDay, plannedCredit, earlySkipped,
-      leaveAfter, // true 면 "leaveAtText 이후 퇴근하면 돼요" (조기퇴근일)
+      leaveAfter, // true 면 "leaveAtText 이후 퇴근하면 돼요" (16:00 제한 또는 조기퇴근일)
+      canLeaveNow, // 다 채웠고 지금 시각이 이미 퇴근 가능 시각을 지남
       isPast: today > end, // 지난 달: 모든 날이 지났으므로 bank 가 그 달 최종 결과
       compLeave: Math.max(0, bank - COMP_THRESHOLD), // 보상휴가 = max(0, 지금까지 초과분 - 10시간). 지난 달이면 그 달 최종 초과분 기준
       rows,
@@ -223,7 +244,7 @@
   }
 
   const api = {
-    DAY, COMP_THRESHOLD, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
+    DAY, COMP_THRESHOLD, EARLIEST_OUT, LATEST_IN, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
     toMin, hm, dur, clock, lunchOverlap, workedMinutes, dayCredit,
     monthRange, workdaysInMonth, leaveTime, computeMonth, earlyExpected, recentMonths,
   };

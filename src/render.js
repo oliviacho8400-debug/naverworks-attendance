@@ -35,6 +35,7 @@
 .nwatt col.c-d{width:74px}.nwatt col.c-t{width:104px}.nwatt col.c-l{width:112px}.nwatt col.c-w{width:80px}
 .nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}.nwatt td.zero{color:#a3a3a3}
 .nwatt td.l{color:#525252}.nwatt td.w{color:#404040}.nwatt td.r{text-align:right}
+.nwatt .late{color:#ea580c;font-weight:600}.nwatt .lt{color:#ea580c;font-size:11px}
 .nwatt tr.muted td{color:#a3a3a3}
 .nwatt tr.today td{background:#fff7ed}
 .nwatt .foot{color:#a3a3a3;font-size:11px;margin-top:8px}
@@ -101,7 +102,9 @@
   function leaveText(s) {
     if (s.remoteToday) return "🏠 오늘은 재택이라 18:00 퇴근이에요";
     if (s.leaveAtText == null) return null;
-    if (s.need <= 0) return "🏃 이미 다 채웠어요! 지금 퇴근해도 돼요";
+    // 다 채웠어도 퇴근 가능 시각(16:00, 조기퇴근일은 그 날 시각) 전이면 그 시각 이후로 안내
+    const waitOut = s.leaveAfter && !s.canLeaveNow;
+    if (s.need <= 0) return waitOut ? `🏃 이미 다 채웠어요! ${s.leaveAtText} 이후 퇴근하면 돼요` : "🏃 이미 다 채웠어요! 지금 퇴근해도 돼요";
     return s.leaveAfter ? `🏃 오늘은 ${s.leaveAtText} 이후 퇴근하면 돼요` : `🏃 오늘은 ${s.leaveAtText}에 퇴근하면 돼요`;
   }
   // 패널 제목줄 한 줄 요약. result = { summary?, error? } | null
@@ -109,7 +112,8 @@
     if (!result) return "⏱ 근무시간 계산 중…";
     if (result.error) return "⏱ 근무시간 (오류)";
     const s = result.summary;
-    const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && s.need > 0 ? ` · 🏃 ${s.leaveAtText}${s.leaveAfter ? " 이후" : ""} 퇴근` : "";
+    const waitOut = s.leaveAfter && !s.canLeaveNow;
+    const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && (s.need > 0 || waitOut) ? ` · 🏃 ${s.leaveAtText}${s.leaveAfter ? " 이후" : ""} 퇴근` : "";
     return `⏱ ${summaryText(s)}${s.isPast ? "" : tail}`;
   }
 
@@ -119,15 +123,19 @@
     const tag = (s1) => [s1, x.earlyDay].filter(Boolean).join(" · ");
     if (x.status === "future") return `<tr class="muted">${d}<td>예정</td><td>${esc(tag(x.planned))}</td><td></td><td></td></tr>`;
     if (x.status === "missing") return `<tr class="muted">${d}<td colspan="4">${x.isTodayDate ? "아직 출근 기록 없음" : "기록 없음"}</td></tr>`;
-    const leave = `<td class="l">${esc(tag(x.remote ? "재택" : x.leaveLabel || x.leave || ""))}</td>`;
+    // 10:00 넘어 출근한 날: 출근 시각 주황색 + 휴가 칸에 작게 "10시 이후 출근" (한 줄 유지)
+    const lateTag = x.lateIn ? `<span class="lt">10시 이후 출근</span>` : "";
+    const leaveTxt = esc(tag(x.remote ? "재택" : x.leaveLabel || x.leave || ""));
+    const leave = `<td class="l">${leaveTxt}${leaveTxt && lateTag ? " · " : ""}${lateTag}</td>`;
+    const inT = x.lateIn ? `<span class="late">${esc(x.in)}</span>` : esc(x.in);
     if (x.status === "today") {
-      const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b>${s.leaveAfter ? " 이후" : ""} 퇴근`) : "근무 중";
-      return `<tr class="today">${d}<td>${esc(x.in)} ~ 근무 중</td>${leave}<td></td><td class="r">${tip}</td></tr>`;
+      const tip = s.leaveAtText ? (s.need <= 0 && !(s.leaveAfter && !s.canLeaveNow) ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b>${s.leaveAfter ? " 이후" : ""} 퇴근`) : "근무 중";
+      return `<tr class="today">${d}<td>${inT} ~ 근무 중</td>${leave}<td></td><td class="r">${tip}</td></tr>`;
     }
     const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "zero";
     const time = x.remote ? `${x.in} ~ ${x.out}`
       : x.leave === "연차" ? "-"
-      : x.noOut ? `${esc(x.in)} ~ (퇴근 누락)` : `${esc(x.in)} ~ ${esc(x.out)}`;
+      : x.noOut ? `${inT} ~ (퇴근 누락)` : `${inT} ~ ${esc(x.out)}`;
     return `<tr>${d}<td>${time}</td>${leave}<td class="w">${dur(x.day)}</td><td class="r ${cls}">${dayText(x.over)}</td></tr>`;
   }
 
