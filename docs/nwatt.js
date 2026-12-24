@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.24-1310"};
+const NS = {NWATT_BM_VERSION:"2026.12.24-1313"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";
@@ -603,7 +603,7 @@ const { dur } = root.NWCalc;
 const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
 const CSS = `
-.nwatt{font:13px/1.45 system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717}
+.nwatt{font:13px/1.45 "Pretendard Variable",Pretendard,system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717}
 .nwatt h3{margin:0 0 10px;font-size:14px}
 .nwatt .sub{color:#737373;font-weight:400;font-size:12px}
 .nwatt .banner{background:#fef3c7;color:#92400e;border-radius:6px;padding:6px 8px;margin-bottom:10px;font-size:12px}
@@ -641,7 +641,7 @@ const PANEL_CSS = `
 :host{all:initial}
 .panel{position:fixed;top:0;right:0;bottom:0;z-index:2147483646;width:520px;max-width:100vw;display:flex;flex-direction:column;
 background:#fff;border-left:1px solid #e5e5e5;box-shadow:-4px 0 16px rgba(0,0,0,.12);
-font:13px system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-sizing:border-box}
+font:13px "Pretendard Variable",Pretendard,system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-sizing:border-box}
 .panel.collapsed{top:auto;right:16px;bottom:16px;width:auto;border:1px solid #e5e5e5;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.15)}
 .head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid #eee;cursor:pointer;user-select:none}
 .collapsed .head{border-bottom:0;padding:8px 10px}
@@ -743,7 +743,18 @@ ${leave}
 
 const errorHtml = (msg, nav) => `<div class="nwatt">${nav ? `<h3>${monthNavHtml(nav).trim()}</h3>` : ""}<div class="error">${esc(msg)}</div></div>`;
 
-const api = { CSS, PANEL_CSS, html, errorHtml, esc, barGeometry, summaryText, compText, monthNavHtml, dayText, bankText, restText, restDetail, leaveText, headText };
+const FONT_URL = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css";
+function ensureFont(doc) {
+doc = doc || (typeof document !== "undefined" ? document : null);
+if (!doc || doc.getElementById("nwatt-font")) return;
+const link = doc.createElement("link");
+link.id = "nwatt-font";
+link.rel = "stylesheet";
+link.href = FONT_URL;
+(doc.head || doc.documentElement).appendChild(link);
+}
+
+const api = { FONT_URL, ensureFont, CSS, PANEL_CSS, html, errorHtml, esc, barGeometry, summaryText, compText, monthNavHtml, dayText, bankText, restText, restDetail, leaveText, headText };
 root.NWRender = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -790,6 +801,7 @@ last = { error: String((err && err.message) || err), meta };
 }
 
 function render() {
+NWRender.ensureFont();
 const collapsed = !!settings.collapsed;
 const body = !last ? "" : last.error ? NWRender.errorHtml(last.error, last.meta && last.meta.monthNav) : NWRender.html(last.summary, last.meta);
 shadow.innerHTML = `<style>${NWRender.PANEL_CSS}${NWRender.CSS}</style>

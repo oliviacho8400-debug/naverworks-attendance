@@ -42,6 +42,7 @@
   }
 
   function render() {
+    NWRender.ensureFont();
     const collapsed = !!settings.collapsed;
     const body = !last ? "" : last.error ? NWRender.errorHtml(last.error, last.meta && last.meta.monthNav) : NWRender.html(last.summary, last.meta);
     shadow.innerHTML = `<style>${NWRender.PANEL_CSS}${NWRender.CSS}</style>

@@ -34,6 +34,7 @@
   }
 
   function render() {
+    NWRender.ensureFont();
     if (!host) {
       host = document.createElement("div");
       host.id = "nwatt-panel-host";

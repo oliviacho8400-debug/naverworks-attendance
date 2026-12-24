@@ -7,6 +7,7 @@
 - 데이터는 **외부로 보내지 않습니다.** 로그인된 네이버 웍스 페이지에서 같은 출처 API를 읽어 브라우저 안에서만 계산하고,
   설정·마지막 결과·내 companyId/empId 는 `chrome.storage.local` 에만 저장합니다 (토큰은 저장하지 않음).
 - 권한: `storage` 하나, content script 는 `https://workplace.worksmobile.com/*` 에서만 동작.
+- 글꼴: 패널·팝업·설치 페이지는 웹폰트 [Pretendard](https://github.com/orioncactus/pretendard) (OFL) 를 jsDelivr CDN 에서 불러와 써요. 패널은 글꼴 정의만 문서에 넣고 패널 안에서만 사용하므로 웍스 화면 글꼴은 그대로이고, 불러오지 못하면 기존 글꼴(system-ui, 맑은 고딕)로 보여요. CDN 에는 글꼴 파일 요청만 가고 근태 데이터는 가지 않아요.
 
 ## 계산 규칙
 

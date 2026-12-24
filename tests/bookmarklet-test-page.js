@@ -59,6 +59,18 @@
     check("옛 표현 없음 (넘쳤어요, 모자라요, 0시간)", !/(^|[^0-9])[+-]?0시간|적립|넘쳤어요|모자라요/.test(text));
     check("진단 버튼 없음", !text.includes("진단") && !host.shadowRoot.querySelector('[data-act="diag"]'));
     check("오른쪽 세로 사이드 패널", (() => { const r = host.shadowRoot.querySelector(".panel").getBoundingClientRect(); return r.top === 0 && Math.round(r.right) === innerWidth && Math.round(r.height) === innerHeight && Math.round(r.width) === 520; })());
+    // 글꼴: 패널 안에만 Pretendard, 실패 시 기존 글꼴로 대체, 페이지 글꼴은 그대로
+    await document.fonts.ready;
+    await wait(1500);
+    const pf = getComputedStyle(host.shadowRoot.querySelector(".panel")).fontFamily;
+    check("패널 글꼴: Pretendard 우선 + 기존 글꼴 대체", /^"?Pretendard Variable"?,\s*Pretendard,\s*system-ui/.test(pf) && /Malgun Gothic/.test(pf), pf);
+    check("Pretendard 웹폰트 로드됨", document.fonts.check('13px "Pretendard Variable"', "근무시간") && [...document.fonts].some((f) => f.family.replace(/"/g, "") === "Pretendard Variable" && f.status === "loaded"));
+    check("웍스 페이지 글꼴은 그대로", !/Pretendard/.test(getComputedStyle(document.body).fontFamily), getComputedStyle(document.body).fontFamily);
+    check("글꼴 링크는 하나만", document.querySelectorAll("#nwatt-font").length === 1);
+    const hs2 = [...host.shadowRoot.querySelectorAll("table tr")].map((t) => Math.round(t.getBoundingClientRect().height));
+    check("Pretendard 로 바뀐 뒤에도 표 모든 행 한 줄", Math.max(...hs2) - Math.min(...hs2) <= 1 && Math.max(...hs2) < 30, JSON.stringify([...new Set(hs2)]));
+    const b2 = host.shadowRoot.querySelector(".body");
+    check("Pretendard 로 바뀐 뒤에도 표가 패널 안 (가로 스크롤 없음)", b2.scrollWidth <= b2.clientWidth && host.shadowRoot.querySelector("table").getBoundingClientRect().width <= b2.clientWidth);
     check("출퇴근 목록을 JWT 의 ID 로 호출", calls.some((c) => c.path === "/my-space/commute-status/list" && c.query.companyId === "com-1" && c.query.empId === "emp-1" && c.query.fromDate === "20261201"));
     const abs = calls.find((c) => c.path.endsWith("/my-absence/history"));
     check("부재 일정 호출에 JWT 헤더", abs && abs.headers.Authorization === JWT && abs.headers["jwt-value-path"] === "URL||/{t}/{c}/{e}/||-5" && abs.query.isAnnualOnly === "false");

@@ -6,7 +6,7 @@
   const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
   const CSS = `
-.nwatt{font:13px/1.45 system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717}
+.nwatt{font:13px/1.45 "Pretendard Variable",Pretendard,system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717}
 .nwatt h3{margin:0 0 10px;font-size:14px}
 .nwatt .sub{color:#737373;font-weight:400;font-size:12px}
 .nwatt .banner{background:#fef3c7;color:#92400e;border-radius:6px;padding:6px 8px;margin-bottom:10px;font-size:12px}
@@ -46,7 +46,7 @@
 :host{all:initial}
 .panel{position:fixed;top:0;right:0;bottom:0;z-index:2147483646;width:520px;max-width:100vw;display:flex;flex-direction:column;
   background:#fff;border-left:1px solid #e5e5e5;box-shadow:-4px 0 16px rgba(0,0,0,.12);
-  font:13px system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-sizing:border-box}
+  font:13px "Pretendard Variable",Pretendard,system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-sizing:border-box}
 .panel.collapsed{top:auto;right:16px;bottom:16px;width:auto;border:1px solid #e5e5e5;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.15)}
 .head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid #eee;cursor:pointer;user-select:none}
 .collapsed .head{border-bottom:0;padding:8px 10px}
@@ -163,7 +163,21 @@ ${leave}
   // 오류 화면. nav 를 주면 월 선택도 같이 보여 줘서 다른 달로 돌아갈 수 있게 한다
   const errorHtml = (msg, nav) => `<div class="nwatt">${nav ? `<h3>${monthNavHtml(nav).trim()}</h3>` : ""}<div class="error">${esc(msg)}</div></div>`;
 
-  const api = { CSS, PANEL_CSS, html, errorHtml, esc, barGeometry, summaryText, compText, monthNavHtml, dayText, bankText, restText, restDetail, leaveText, headText };
+  // 웹폰트 Pretendard (OFL). shadow DOM 안의 @font-face 는 적용되지 않아서 문서 head 에 한 번만 링크를 넣는다.
+  // 이 CSS 는 "Pretendard Variable" 글꼴을 정의만 하므로 웍스 페이지 글자에는 영향이 없고,
+  // 패널 CSS 에서만 이 이름을 쓴다. 로딩에 실패하면 font-family 의 다음 글꼴(system-ui, 맑은 고딕)로 보인다.
+  const FONT_URL = "https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css";
+  function ensureFont(doc) {
+    doc = doc || (typeof document !== "undefined" ? document : null);
+    if (!doc || doc.getElementById("nwatt-font")) return;
+    const link = doc.createElement("link");
+    link.id = "nwatt-font";
+    link.rel = "stylesheet";
+    link.href = FONT_URL;
+    (doc.head || doc.documentElement).appendChild(link);
+  }
+
+  const api = { FONT_URL, ensureFont, CSS, PANEL_CSS, html, errorHtml, esc, barGeometry, summaryText, compText, monthNavHtml, dayText, bankText, restText, restDetail, leaveText, headText };
   root.NWRender = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
