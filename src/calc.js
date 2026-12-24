@@ -101,8 +101,13 @@
       const label = `${date.slice(5)} (${WD[weekday(date)]})`;
       if (!r || (!r.in && !r.leave) || date > today) {
         // 미래 날짜는 미리 등록된 휴가·재택이 있어도 아직 합계에 넣지 않는다 (표에는 예정으로 표시)
-        const planned = r && date > today ? r.leaveLabel || r.leave || null : null;
-        rows.push({ date, label, status: date > today ? "future" : "missing", isTodayDate: date === today, planned });
+        // 단, 미리 등록된 휴가 시간은 "남은 시간·하루 평균" 계산에 반영한다 (plannedCredit, plannedFull)
+        const plan = r && date > today && r.leave ? dayCredit(r).credit : 0;
+        rows.push({
+          date, label, status: date > today ? "future" : "missing", isTodayDate: date === today,
+          planned: plan ? r.leaveLabel || r.leave : null,
+          plannedCredit: plan, plannedFull: plan >= DAY,
+        });
         continue;
       }
       const c = dayCredit(r);
@@ -133,10 +138,12 @@
     const pastStandard = workdays.filter((d) => d < today).length * DAY;
     const pastTotal = rows.filter((x) => x.status === "done" && x.date < today).reduce((a, x) => a + x.day, 0);
     const bank = pastTotal - pastStandard;
-    // 남은 근무일(오늘 포함)과 하루 평균 필요 시간
-    const left = workdays.filter((d) => d >= today).length;
-    const remaining = Math.max(0, -diff);
-    const perDay = left ? Math.round((standard - total) / left) : 0;
+    // 이번 달 더 일해야 하는 시간: 미래에 미리 등록한 휴가 + 오늘(근무 중) 휴가 인정 시간은 뺀다
+    const plannedCredit = rows.reduce((a, x) => a + (x.status === "future" ? x.plannedCredit : x.status === "today" ? x.credit : 0), 0);
+    const remaining = Math.max(0, standard - total - plannedCredit);
+    // 남은 근무일(오늘 포함). 종일 휴가·재택(미래 등록 또는 오늘)인 날은 일하지 않으니 뺀다
+    const left = rows.filter((x) => x.date >= today && !(x.plannedFull || (x.date === today && isFullDay(x)))).length;
+    const perDay = left ? Math.round(remaining / left) : 0;
     return {
       year, month, today, start, end,
       workdayCount: workdays.length,
@@ -144,7 +151,7 @@
       standard, total, diff,
       state: diff < 0 ? "short" : "over",
       pastStandard, pastTotal, bank,
-      left, remaining, perDay,
+      left, remaining, perDay, plannedCredit,
       bonusDays: rows.filter((x) => x.status === "done" && x.bonus).length,
       rows,
       need,

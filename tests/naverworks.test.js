@@ -55,7 +55,7 @@
 
   test("부재 일정 응답 파싱 (fixture)", () => {
     const abs = N.parseAbsenceResponse(globalThis.FIXTURE_ABSENCE_2026);
-    eq(abs.length, 8);
+    eq(abs.length, 10);
     const by = Object.fromEntries(abs.map((a) => [a.date, a]));
     eq(by["2026-12-11"], { date: "2026-12-11", kind: "재택근무(금요일)", minutes: 480, start: "00:00", end: "23:59" });
     eq(by["2026-12-18"], { date: "2026-12-18", kind: "연차", minutes: 480, start: "09:00", end: "18:00" });
@@ -74,14 +74,46 @@
     eq([N.durationMinutes("1일"), N.durationMinutes("4시간"), N.durationMinutes("2시간 30분"), N.durationMinutes("0.5일"), N.durationMinutes("")], [480, 240, 150, 240, null]);
   });
 
-  test("12월 fixture: 부재 일정 반영 → 재택·연차·오전/오후 확정, 합계는 그대로", () => {
+  test("12월 fixture: 부재 일정 반영 → 재택·연차·오전/오후 확정, 지금까지는 그대로", () => {
     const recs = N.applyAbsences(N.parseResponse(json), N.parseAbsenceResponse(globalThis.FIXTURE_ABSENCE_2026));
     const by = Object.fromEntries(recs.map((r) => [r.date, r]));
     eq(["2026-12-04", "2026-12-11", "2026-12-18"].map((d) => by[d].leave), ["재택", "재택", "연차"]);
     eq(by["2026-12-18"].leaveLabel, "연차", "부재 일정으로 연차 확정");
     eq(["2026-12-03", "2026-12-10", "2026-12-17"].map((d) => by[d].leave), ["오후반차", "오후반차", "오전반반차"]);
     const s = compute(recs, "2026-12-24");
-    eq([C.hm(s.total), C.hm(s.bank), C.hm(s.perDay)], ["137시간 50분", "1시간 50분", "7시간 38분"]);
+    eq([C.dur(s.total), C.dur(s.bank)], ["137시간 50분", "1시간 50분"], "지난 날만");
+    // 미래 등록: 12/28 연차(8h, 남은 일수에서 제외) + 12/30 오후반차(4h)
+    eq([s.plannedCredit, C.dur(s.remaining), s.left, C.dur(s.perDay)], [720, "26시간 10분", 4, "6시간 33분"]);
+    const f28 = s.rows.find((x) => x.date === "2026-12-28"), f30 = s.rows.find((x) => x.date === "2026-12-30");
+    eq([f28.status, f28.planned, f30.status, f30.planned], ["future", "연차", "future", "오후반차"]);
+    eq(s.total, 8270, "미래 휴가는 합계에 안 들어감");
+  });
+
+  test("부재 일정은 이번 달 것만 사용 (다른 달·다음 달 항목 무시)", () => {
+    const abs = [
+      { date: "2026-11-25", kind: "연차", minutes: 120, start: "09:00", end: "11:00" },
+      { date: "2026-12-28", kind: "연차", minutes: 480, start: "09:00", end: "18:00" },
+      { date: "2027-01-04", kind: "연차", minutes: 480, start: "09:00", end: "18:00" },
+    ];
+    eq(N.absencesInMonth(abs, 2026, 12).map((a) => a.date), ["2026-12-28"]);
+    eq(N.absencesInMonth(abs, 2027, 1).map((a) => a.date), ["2027-01-04"]);
+  });
+
+  test("미래 등록 휴가: 종일은 남은 일수에서 빼고, 반차는 시간만 빼고, 마지막 날 퇴근 시각에도 반영", () => {
+    const H = ["2026-12-25"];
+    const base = C.workdaysInMonth(2026, 12, H).filter((d) => d < "2026-12-28").map((date) => ({ date, in: "09:00", out: "18:00" }));
+    // 오늘 12/28 근무 중, 12/29 연차, 12/30 재택, 12/31 오후반반차 (미리 등록)
+    const recs = [...base, { date: "2026-12-28", in: "09:00" }, { date: "2026-12-29", leave: "연차" },
+      { date: "2026-12-30", leave: "재택" }, { date: "2026-12-31", leave: "오후반반차" }];
+    const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-28", holidays: H, records: recs });
+    eq([s.plannedCredit, s.remaining, s.left], [480 + 480 + 120, 4 * 480 - 1080, 2], "남은 일: 12/28, 12/31");
+    eq(s.perDay, 420, "(1920 - 1080) / 2");
+    eq(s.bank, 0);
+    // 마지막 날(12/31) 오후반반차 등록 + 출근 중: 2시간 덜 일하면 됨
+    const last = C.computeMonth({ year: 2026, month: 12, today: "2026-12-31", holidays: H,
+      records: [...C.workdaysInMonth(2026, 12, H).filter((d) => d < "2026-12-31").map((date) => ({ date, in: "09:00", out: "18:00" })),
+        { date: "2026-12-31", in: "09:00", leave: "오후반반차" }] });
+    eq(last.leaveAtText, "16:00", "09:00 + 6시간 + 점심");
   });
 
   test("부재 일정으로 보정: 재택 / 오전·오후", () => {

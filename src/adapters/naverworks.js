@@ -219,6 +219,9 @@
     });
   }
 
+  // 부재 일정 API 는 연 단위라 다른 달(미래 달 포함) 항목이 섞일 수 있다 → 이번 달 것만 쓴다
+  const absencesInMonth = (absences, year, month) => (absences || []).filter((a) => a.date.startsWith(`${year}-${pad(month)}-`));
+
   async function fetchAbsences(year, jwt) {
     if (!jwt) return null;
     try {
@@ -256,14 +259,14 @@
       throw new Error(`내 근태 정보를 찾지 못했어요. 네이버 웍스에 로그인한 뒤 근태 관리 > 출퇴근 현황(${PAGE_URL})을 열어 주세요.`);
     }
     const [records, absences] = await Promise.all([fetchCommute(ids, year, month), fetchAbsences(year, jwt)]);
-    return absences ? applyAbsences(records, absences) : records;
+    return absences ? applyAbsences(records, absencesInMonth(absences, year, month)) : records;
   }
 
   const api = {
     LIST_PATH, PAGE_URL,
     parseResponse, leaveOf, listUrl, idsFromUrl,
     jwtFromText, idsFromJwt,
-    absencePath, durationMinutes, parseAbsenceResponse, applyAbsences,
+    absencePath, durationMinutes, parseAbsenceResponse, applyAbsences, absencesInMonth,
   };
   root.NWNaverWorks = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;

@@ -18,6 +18,8 @@
 .nwatt .me.short{background:#60a5fa}.nwatt .me.over{background:#ef4444}
 .nwatt .big{font-size:18px;font-weight:600;margin:8px 0 2px}
 .nwatt .rest{margin:0 0 10px;color:#404040}
+.nwatt .nw{white-space:nowrap}
+.nwatt .rest .small{color:#737373;font-size:12px;margin-top:1px}
 .nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}
 .nwatt .leave{font-size:16px;font-weight:700;margin:2px 0 10px;color:#ef4444}
 .nwatt table{border-collapse:collapse;width:100%;font-size:12px}
@@ -25,7 +27,8 @@
 .nwatt td.d{white-space:nowrap;width:68px}
 .nwatt td.t{white-space:nowrap}
 .nwatt td .small{color:#737373;font-size:11px}
-.nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}
+.nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}.nwatt td.zero{color:#a3a3a3}
+.nwatt td.r{white-space:nowrap}
 .nwatt tr.muted td{color:#a3a3a3}
 .nwatt tr.today td{background:#fff7ed}
 .nwatt .foot{color:#a3a3a3;font-size:11px;margin-top:8px}
@@ -35,7 +38,7 @@
   // 접으면 오른쪽 아래 작은 제목줄만 남는다.
   const PANEL_CSS = `
 :host{all:initial}
-.panel{position:fixed;top:0;right:0;bottom:0;z-index:2147483646;width:420px;max-width:100vw;display:flex;flex-direction:column;
+.panel{position:fixed;top:0;right:0;bottom:0;z-index:2147483646;width:520px;max-width:100vw;display:flex;flex-direction:column;
   background:#fff;border-left:1px solid #e5e5e5;box-shadow:-4px 0 16px rgba(0,0,0,.12);
   font:13px system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-sizing:border-box}
 .panel.collapsed{top:auto;right:16px;bottom:16px;width:auto;border:1px solid #e5e5e5;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.15)}
@@ -48,19 +51,23 @@
 .collapsed .body,.collapsed .act{display:none}
 `;
 
-  // ---- 말하듯이 쓰는 문구 ----
-  // 하루: 넘친 날 / 모자란 날 / 딱 맞은 날 (+ 10시간 넘으면 휴가)
+  // ---- 문구 (이모지는 요약 줄에만) ----
+  // 일별 표 결과 칸: 시간만 ("+20분" / "-30분" / "0분"), 10시간 넘은 날은 " · 휴가"
   function dayText(over, bonus) {
-    const t = over > 0 ? `🔥 ${dur(over)} 넘쳤어요` : over < 0 ? `😢 ${dur(over)} 모자라요` : "✅ 딱 맞아요";
-    return bonus ? `${t} 🎁 휴가 생겼어요` : t;
+    const t = over > 0 ? `+${dur(over)}` : over < 0 ? `-${dur(over)}` : "0분";
+    return bonus ? `${t} · 휴가` : t;
   }
   // 지금까지(어제까지) 넘침/모자람
   const bankText = (bank) =>
-    bank > 0 ? `🔥 지금까지 ${dur(bank)} 넘쳤어요` : bank < 0 ? `😢 지금까지 ${dur(bank)} 모자라요` : "✅ 지금까지 딱 맞아요";
+    bank > 0 ? `🔥 지금까지 ${dur(bank)} 초과했어요` : bank < 0 ? `😢 지금까지 ${dur(bank)} 부족해요` : "✅ 지금까지 딱 맞아요";
   // 이번 달 남은 시간
   function restText(s) {
-    if (s.diff >= 0) return s.diff > 0 ? `🎉 이번 달 다 채웠어요 (${dur(s.diff)} 넘쳤어요)` : "🎉 이번 달 딱 다 채웠어요";
-    return `이번 달 ${dur(s.remaining)} 더 일하면 돼요${s.left ? ` (남은 ${s.left}일, 하루 평균 ${dur(s.perDay)})` : ""}`;
+    if (s.remaining <= 0) return s.diff > 0 ? `🎉 이번 달 다 채웠어요 (${dur(s.diff)} 초과)` : "🎉 이번 달 다 채웠어요";
+    return `이번 달 ${dur(s.remaining)} 더 일하면 돼요`;
+  }
+  // 남은 시간 줄 아래 작은 글씨 (어중간한 줄바꿈 방지용으로 따로 둠)
+  function restDetail(s) {
+    return s.remaining > 0 && s.left ? `남은 ${s.left}일 · 하루 평균 ${dur(s.perDay)}` : "";
   }
   // 오늘 퇴근 안내 (마지막 근무일)
   function leaveText(s) {
@@ -88,11 +95,11 @@
       const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근해도 돼요" : `👉 <b>${s.leaveAtText}</b>에 퇴근하면 돼요`) : "근무 중";
       return `<tr class="today">${d}<td class="t">${esc(x.in)} ~ 근무 중${small([leave])}</td><td>${tip}</td></tr>`;
     }
-    const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "";
+    const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "zero";
     const time = x.remote ? `${x.in} ~ ${x.out} (재택)`
       : x.leave === "연차" ? "-"
       : x.noOut ? `${esc(x.in)} ~ (퇴근 기록 없음)` : `${esc(x.in)} ~ ${esc(x.out)}`;
-    return `<tr>${d}<td class="t">${time}${small([leave, dur(x.day)])}</td><td class="${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
+    return `<tr>${d}<td class="t">${time}${small([leave, dur(x.day)])}</td><td class="r ${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
   }
 
   /** @param s computeMonth 결과, @param meta {isMock, adapterName, computedAt} */
@@ -107,9 +114,9 @@ ${meta.isMock ? `<div class="banner">⚠️ 샘플 데이터예요. 설정에서
 <div class="cmp"><span>표준 근무시간</span><div class="bar"><div class="fill std" style="width:${(s.standard / max) * 100}%"></div></div><b>${dur(s.standard)}</b></div>
 <div class="cmp"><span>내 근무시간</span><div class="bar"><div class="fill me ${short ? "short" : "over"}" style="width:${(s.total / max) * 100}%"></div></div><b>${dur(s.total)}</b></div>
 <div class="big ${s.bank < 0 ? "short" : "over"}">${bankText(s.bank)}</div>
-<div class="rest">${restText(s)}</div>
+<div class="rest"><span class="nw">${restText(s)}</span>${restDetail(s) ? `<div class="small nw">${restDetail(s)}</div>` : ""}</div>
 ${leave}
-${s.bonusDays ? `<div>🎁 이번 달 휴가 생긴 날: ${s.bonusDays}일</div>` : ""}
+${s.bonusDays ? `<div class="rest">이번 달 10시간 넘긴 날 ${s.bonusDays}일 · 휴가 생김</div>` : ""}
 <table>${s.rows.map((x) => row(x, s)).join("")}</table>
 <div class="foot">${esc(meta.adapterName || "")}${meta.computedAt ? ` · ${esc(new Date(meta.computedAt).toLocaleString("ko-KR"))} 계산` : ""}</div>
 </div>`;
@@ -117,7 +124,7 @@ ${s.bonusDays ? `<div>🎁 이번 달 휴가 생긴 날: ${s.bonusDays}일</div>
 
   const errorHtml = (msg) => `<div class="nwatt"><div class="error">${esc(msg)}</div></div>`;
 
-  const api = { CSS, PANEL_CSS, html, errorHtml, esc, dayText, bankText, restText, leaveText, headText };
+  const api = { CSS, PANEL_CSS, html, errorHtml, esc, dayText, bankText, restText, restDetail, leaveText, headText };
   root.NWRender = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

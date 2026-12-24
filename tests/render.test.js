@@ -13,26 +13,29 @@
   });
 
   test("하루 줄 문구", () => {
-    eq(R.dayText(20, false), "🔥 20분 넘쳤어요");
-    eq(R.dayText(-30, false), "😢 30분 모자라요");
-    eq(R.dayText(0, false), "✅ 딱 맞아요");
-    eq(R.dayText(150, true), "🔥 2시간 30분 넘쳤어요 🎁 휴가 생겼어요");
+    eq(R.dayText(20, false), "+20분");
+    eq(R.dayText(-30, false), "-30분");
+    eq(R.dayText(0, false), "0분");
+    eq(R.dayText(130, true), "+2시간 10분 · 휴가");
   });
 
   test("요약 문구", () => {
-    eq(R.bankText(110), "🔥 지금까지 1시간 50분 넘쳤어요");
-    eq(R.bankText(-120), "😢 지금까지 2시간 모자라요");
+    eq(R.bankText(110), "🔥 지금까지 1시간 50분 초과했어요");
+    eq(R.bankText(-120), "😢 지금까지 2시간 부족해요");
     eq(R.bankText(0), "✅ 지금까지 딱 맞아요");
-    eq(R.restText({ diff: -2290, remaining: 2290, left: 5, perDay: 458 }), "이번 달 38시간 10분 더 일하면 돼요 (남은 5일, 하루 평균 7시간 38분)");
+    eq(R.restText({ diff: -2290, remaining: 2290, left: 5, perDay: 458 }), "이번 달 38시간 10분 더 일하면 돼요");
+    eq(R.restDetail({ remaining: 2290, left: 5, perDay: 458 }), "남은 5일 · 하루 평균 7시간 38분");
+    eq(R.restDetail({ remaining: 60, left: 0, perDay: 0 }), "");
+    eq(R.restText({ diff: -240, remaining: 0, left: 1, perDay: 0 }), "🎉 이번 달 다 채웠어요", "미리 등록한 휴가로 다 채움");
     eq(R.restText({ diff: -60, remaining: 60, left: 0, perDay: 0 }), "이번 달 1시간 더 일하면 돼요");
-    eq(R.restText({ diff: 30, remaining: 0, left: 0, perDay: 0 }), "🎉 이번 달 다 채웠어요 (30분 넘쳤어요)");
+    eq(R.restText({ diff: 30, remaining: 0, left: 0, perDay: 0 }), "🎉 이번 달 다 채웠어요 (30분 초과)");
   });
 
   test("제목줄 요약", () => {
     eq(R.headText(null), "⏱ 근무시간 계산 중…");
     eq(R.headText({ error: "x" }), "⏱ 근무시간 (오류)");
-    eq(R.headText({ summary: { bank: 110, leaveAtText: null } }), "⏱ 🔥 지금까지 1시간 50분 넘쳤어요");
-    eq(R.headText({ summary: { bank: -40, leaveAtText: "17:40", need: 100 } }), "⏱ 😢 지금까지 40분 모자라요 · 🏃 17:40 퇴근");
+    eq(R.headText({ summary: { bank: 110, leaveAtText: null } }), "⏱ 🔥 지금까지 1시간 50분 초과했어요");
+    eq(R.headText({ summary: { bank: -40, leaveAtText: "17:40", need: 100 } }), "⏱ 😢 지금까지 40분 부족해요 · 🏃 17:40 퇴근");
   });
 
   test("마지막 근무일 퇴근 문구 유지", () => {
@@ -68,11 +71,25 @@
     eq(s.remoteToday, false);
   });
 
-  test("표 HTML 에 옛 표현이 없음", () => {
+  test("일별 표 결과 칸은 시간만 (이모지·문구 없음), 색은 넘침 빨강 / 모자람 파랑 / 0분 회색", () => {
     const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-24", holidays: DEC_HOL,
-      records: [{ date: "2026-12-01", in: "09:00", out: "18:20" }, { date: "2026-12-02", in: "09:00", out: "17:00" }, { date: "2026-12-03", in: "08:00", out: "19:30" }] });
+      records: [
+        { date: "2026-12-01", in: "09:00", out: "18:20" }, { date: "2026-12-02", in: "09:00", out: "17:00" },
+        { date: "2026-12-03", in: "08:00", out: "19:30" }, { date: "2026-12-04", in: "09:00", out: "18:00" },
+      ] });
+    const table = R.html(s).split("<table>")[1];
+    ok(table.includes('class="r over">+20분<'), "넘친 날 +20분 빨강");
+    ok(table.includes('class="r short">-1시간<'), "모자란 날 -1시간 파랑");
+    ok(table.includes('class="r over">+2시간 30분 · 휴가<'), "10시간 넘은 날");
+    ok(table.includes('class="r zero">0분<'), "딱 맞은 날 0분 회색");
+    ok(!/[🔥😢✅🎁]|넘쳤어요|모자라요|딱 맞아요|(^|[^0-9])0시간|[^0-9]00분/u.test(table), "표 안에 이모지·문구·0시간 표기 없음");
+  });
+
+  test("이모지는 요약 줄에만", () => {
+    const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-03", holidays: DEC_HOL,
+      records: [{ date: "2026-12-01", in: "09:00", out: "18:20" }, { date: "2026-12-02", in: "09:00", out: "17:00" }] });
     const html = R.html(s);
-    ok(!/\+0시간|-1시간|적립|부족|휴가 발생/.test(html), "옛 표현");
-    ok(html.includes("🔥 20분 넘쳤어요") && html.includes("😢 1시간 모자라요") && html.includes("🎁 휴가 생겼어요"));
+    ok(html.includes("😢 지금까지 40분 부족해요"));
+    eq((html.match(/[🔥😢✅]/gu) || []).length, 1);
   });
 })();

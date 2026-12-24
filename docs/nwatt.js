@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.24-1055"};
+const NS = {NWATT_BM_VERSION:"2026.12.24-1103"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";
@@ -195,8 +195,12 @@ for (const date of workdays) {
 const r = byDate[date];
 const label = `${date.slice(5)} (${WD[weekday(date)]})`;
 if (!r || (!r.in && !r.leave) || date > today) {
-const planned = r && date > today ? r.leaveLabel || r.leave || null : null;
-rows.push({ date, label, status: date > today ? "future" : "missing", isTodayDate: date === today, planned });
+const plan = r && date > today && r.leave ? dayCredit(r).credit : 0;
+rows.push({
+date, label, status: date > today ? "future" : "missing", isTodayDate: date === today,
+planned: plan ? r.leaveLabel || r.leave : null,
+plannedCredit: plan, plannedFull: plan >= DAY,
+});
 continue;
 }
 const c = dayCredit(r);
@@ -223,9 +227,10 @@ const diff = total - standard;
 const pastStandard = workdays.filter((d) => d < today).length * DAY;
 const pastTotal = rows.filter((x) => x.status === "done" && x.date < today).reduce((a, x) => a + x.day, 0);
 const bank = pastTotal - pastStandard;
-const left = workdays.filter((d) => d >= today).length;
-const remaining = Math.max(0, -diff);
-const perDay = left ? Math.round((standard - total) / left) : 0;
+const plannedCredit = rows.reduce((a, x) => a + (x.status === "future" ? x.plannedCredit : x.status === "today" ? x.credit : 0), 0);
+const remaining = Math.max(0, standard - total - plannedCredit);
+const left = rows.filter((x) => x.date >= today && !(x.plannedFull || (x.date === today && isFullDay(x)))).length;
+const perDay = left ? Math.round(remaining / left) : 0;
 return {
 year, month, today, start, end,
 workdayCount: workdays.length,
@@ -233,7 +238,7 @@ lastWorkday: lastDay,
 standard, total, diff,
 state: diff < 0 ? "short" : "over",
 pastStandard, pastTotal, bank,
-left, remaining, perDay,
+left, remaining, perDay, plannedCredit,
 bonusDays: rows.filter((x) => x.status === "done" && x.bonus).length,
 rows,
 need,
@@ -469,6 +474,8 @@ return out;
 });
 }
 
+const absencesInMonth = (absences, year, month) => (absences || []).filter((a) => a.date.startsWith(`${year}-${pad(month)}-`));
+
 async function fetchAbsences(year, jwt) {
 if (!jwt) return null;
 try {
@@ -505,14 +512,14 @@ if (!ids) {
 throw new Error(`내 근태 정보를 찾지 못했어요. 네이버 웍스에 로그인한 뒤 근태 관리 > 출퇴근 현황(${PAGE_URL})을 열어 주세요.`);
 }
 const [records, absences] = await Promise.all([fetchCommute(ids, year, month), fetchAbsences(year, jwt)]);
-return absences ? applyAbsences(records, absences) : records;
+return absences ? applyAbsences(records, absencesInMonth(absences, year, month)) : records;
 }
 
 const api = {
 LIST_PATH, PAGE_URL,
 parseResponse, leaveOf, listUrl, idsFromUrl,
 jwtFromText, idsFromJwt,
-absencePath, durationMinutes, parseAbsenceResponse, applyAbsences,
+absencePath, durationMinutes, parseAbsenceResponse, applyAbsences, absencesInMonth,
 };
 root.NWNaverWorks = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
@@ -547,6 +554,8 @@ const CSS = `
 .nwatt .me.short{background:#60a5fa}.nwatt .me.over{background:#ef4444}
 .nwatt .big{font-size:18px;font-weight:600;margin:8px 0 2px}
 .nwatt .rest{margin:0 0 10px;color:#404040}
+.nwatt .nw{white-space:nowrap}
+.nwatt .rest .small{color:#737373;font-size:12px;margin-top:1px}
 .nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}
 .nwatt .leave{font-size:16px;font-weight:700;margin:2px 0 10px;color:#ef4444}
 .nwatt table{border-collapse:collapse;width:100%;font-size:12px}
@@ -554,7 +563,8 @@ const CSS = `
 .nwatt td.d{white-space:nowrap;width:68px}
 .nwatt td.t{white-space:nowrap}
 .nwatt td .small{color:#737373;font-size:11px}
-.nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}
+.nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}.nwatt td.zero{color:#a3a3a3}
+.nwatt td.r{white-space:nowrap}
 .nwatt tr.muted td{color:#a3a3a3}
 .nwatt tr.today td{background:#fff7ed}
 .nwatt .foot{color:#a3a3a3;font-size:11px;margin-top:8px}
@@ -562,7 +572,7 @@ const CSS = `
 
 const PANEL_CSS = `
 :host{all:initial}
-.panel{position:fixed;top:0;right:0;bottom:0;z-index:2147483646;width:420px;max-width:100vw;display:flex;flex-direction:column;
+.panel{position:fixed;top:0;right:0;bottom:0;z-index:2147483646;width:520px;max-width:100vw;display:flex;flex-direction:column;
 background:#fff;border-left:1px solid #e5e5e5;box-shadow:-4px 0 16px rgba(0,0,0,.12);
 font:13px system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-sizing:border-box}
 .panel.collapsed{top:auto;right:16px;bottom:16px;width:auto;border:1px solid #e5e5e5;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.15)}
@@ -576,14 +586,17 @@ font:13px system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-s
 `;
 
 function dayText(over, bonus) {
-const t = over > 0 ? `🔥 ${dur(over)} 넘쳤어요` : over < 0 ? `😢 ${dur(over)} 모자라요` : "✅ 딱 맞아요";
-return bonus ? `${t} 🎁 휴가 생겼어요` : t;
+const t = over > 0 ? `+${dur(over)}` : over < 0 ? `-${dur(over)}` : "0분";
+return bonus ? `${t} · 휴가` : t;
 }
 const bankText = (bank) =>
-bank > 0 ? `🔥 지금까지 ${dur(bank)} 넘쳤어요` : bank < 0 ? `😢 지금까지 ${dur(bank)} 모자라요` : "✅ 지금까지 딱 맞아요";
+bank > 0 ? `🔥 지금까지 ${dur(bank)} 초과했어요` : bank < 0 ? `😢 지금까지 ${dur(bank)} 부족해요` : "✅ 지금까지 딱 맞아요";
 function restText(s) {
-if (s.diff >= 0) return s.diff > 0 ? `🎉 이번 달 다 채웠어요 (${dur(s.diff)} 넘쳤어요)` : "🎉 이번 달 딱 다 채웠어요";
-return `이번 달 ${dur(s.remaining)} 더 일하면 돼요${s.left ? ` (남은 ${s.left}일, 하루 평균 ${dur(s.perDay)})` : ""}`;
+if (s.remaining <= 0) return s.diff > 0 ? `🎉 이번 달 다 채웠어요 (${dur(s.diff)} 초과)` : "🎉 이번 달 다 채웠어요";
+return `이번 달 ${dur(s.remaining)} 더 일하면 돼요`;
+}
+function restDetail(s) {
+return s.remaining > 0 && s.left ? `남은 ${s.left}일 · 하루 평균 ${dur(s.perDay)}` : "";
 }
 function leaveText(s) {
 if (s.remoteToday) return "🏠 오늘은 재택이라 18:00 퇴근이에요";
@@ -608,11 +621,11 @@ if (x.status === "today") {
 const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근해도 돼요" : `👉 <b>${s.leaveAtText}</b>에 퇴근하면 돼요`) : "근무 중";
 return `<tr class="today">${d}<td class="t">${esc(x.in)} ~ 근무 중${small([leave])}</td><td>${tip}</td></tr>`;
 }
-const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "";
+const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "zero";
 const time = x.remote ? `${x.in} ~ ${x.out} (재택)`
 : x.leave === "연차" ? "-"
 : x.noOut ? `${esc(x.in)} ~ (퇴근 기록 없음)` : `${esc(x.in)} ~ ${esc(x.out)}`;
-return `<tr>${d}<td class="t">${time}${small([leave, dur(x.day)])}</td><td class="${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
+return `<tr>${d}<td class="t">${time}${small([leave, dur(x.day)])}</td><td class="r ${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
 }
 
 /** @param s computeMonth 결과, @param meta {isMock, adapterName, computedAt} */
@@ -627,9 +640,9 @@ ${meta.isMock ? `<div class="banner">⚠️ 샘플 데이터예요. 설정에서
 <div class="cmp"><span>표준 근무시간</span><div class="bar"><div class="fill std" style="width:${(s.standard / max) * 100}%"></div></div><b>${dur(s.standard)}</b></div>
 <div class="cmp"><span>내 근무시간</span><div class="bar"><div class="fill me ${short ? "short" : "over"}" style="width:${(s.total / max) * 100}%"></div></div><b>${dur(s.total)}</b></div>
 <div class="big ${s.bank < 0 ? "short" : "over"}">${bankText(s.bank)}</div>
-<div class="rest">${restText(s)}</div>
+<div class="rest"><span class="nw">${restText(s)}</span>${restDetail(s) ? `<div class="small nw">${restDetail(s)}</div>` : ""}</div>
 ${leave}
-${s.bonusDays ? `<div>🎁 이번 달 휴가 생긴 날: ${s.bonusDays}일</div>` : ""}
+${s.bonusDays ? `<div class="rest">이번 달 10시간 넘긴 날 ${s.bonusDays}일 · 휴가 생김</div>` : ""}
 <table>${s.rows.map((x) => row(x, s)).join("")}</table>
 <div class="foot">${esc(meta.adapterName || "")}${meta.computedAt ? ` · ${esc(new Date(meta.computedAt).toLocaleString("ko-KR"))} 계산` : ""}</div>
 </div>`;
@@ -637,7 +650,7 @@ ${s.bonusDays ? `<div>🎁 이번 달 휴가 생긴 날: ${s.bonusDays}일</div>
 
 const errorHtml = (msg) => `<div class="nwatt"><div class="error">${esc(msg)}</div></div>`;
 
-const api = { CSS, PANEL_CSS, html, errorHtml, esc, dayText, bankText, restText, leaveText, headText };
+const api = { CSS, PANEL_CSS, html, errorHtml, esc, dayText, bankText, restText, restDetail, leaveText, headText };
 root.NWRender = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

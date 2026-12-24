@@ -3,6 +3,8 @@
 (function () {
   // [leaveName, leaveDay, leavePeriodMessage, startDate]
   const ROWS = [
+    ["연차", "4시간", "2026.12.30(4시간 / 13:30~17:30)", "20261230"], // 미래에 미리 등록 (오후반차)
+    ["연차", "8시간", "2026.12.28(8시간 / 09:00~18:00)", "20261228"], // 미래에 미리 등록 (종일)
     ["연차", "8시간", "2026.12.18(8시간 / 09:00~18:00)", "20261218"],
     ["연차", "2시간", "2026.12.17(2시간 / 08:00~10:00)", "20261217"],
     ["재택근무(금요일)", "1일", "2026.12.11(8시간 / 00:00~23:59)", "20261211"],
@@ -17,7 +19,7 @@
       applSeq: 900001 + i, aprvDocId: 910001 + i, leaveName, leaveDay, leavePeriodMessage, startDate,
       isCalendar: true, hasMessage: false, isNotUpload: true, editable: false,
     })),
-    totalAbsnDaysText: "4일",
+    totalAbsnDaysText: "5.5일",
   };
   if (typeof module !== "undefined" && module.exports) module.exports = globalThis.FIXTURE_ABSENCE_2026;
 })();

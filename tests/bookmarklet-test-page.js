@@ -36,13 +36,14 @@
     const text = host && host.shadowRoot ? host.shadowRoot.textContent : "";
     check("패널이 열림", !!host);
     check("합계 137시간 50분", text.includes("137시간 50분"), text.slice(0, 200));
-    check("🔥 지금까지 1시간 50분 넘쳤어요", text.includes("🔥 지금까지 1시간 50분 넘쳤어요"));
-    check("남은 시간 문구", text.includes("이번 달 38시간 10분 더 일하면 돼요 (남은 5일, 하루 평균 7시간 38분)"));
-    check("하루 줄: 넘침/모자람/딱 맞음", text.includes("🔥 20분 넘쳤어요") && text.includes("😢 30분 모자라요") && text.includes("✅ 딱 맞아요"));
-    check("옛 표현 없음 (+0시간, 적립, 부족)", !/\+0시간|-\d+시간|적립|부족/.test(text));
+    check("🔥 지금까지 1시간 50분 초과했어요", text.includes("🔥 지금까지 1시간 50분 초과했어요"));
+    check("남은 시간 문구 (미래 등록 휴가 반영)", text.includes("이번 달 26시간 10분 더 일하면 돼요") && text.includes("남은 4일 · 하루 평균 6시간 33분"), text.slice(0, 300));
+    check("미래 등록 휴가는 예정으로 표시", text.includes("예정 · 연차") && text.includes("예정 · 오후반차"));
+    check("결과 칸은 시간만: +20분 / -30분 / 0분 / 휴가", text.includes("+20분") && text.includes("-30분") && text.includes("0분") && text.includes("+2시간 30분 · 휴가"));
+    check("옛 표현 없음 (넘쳤어요, 모자라요, 0시간)", !/(^|[^0-9])[+-]?0시간|적립|넘쳤어요|모자라요/.test(text));
     check("재택 날은 09:00 ~ 18:00 (재택)", text.includes("09:00 ~ 18:00 (재택)"));
     check("진단 버튼 없음", !text.includes("진단") && !host.shadowRoot.querySelector('[data-act="diag"]'));
-    check("오른쪽 세로 사이드 패널", (() => { const r = host.shadowRoot.querySelector(".panel").getBoundingClientRect(); return r.top === 0 && Math.round(r.right) === innerWidth && Math.round(r.height) === innerHeight && Math.round(r.width) === 420; })());
+    check("오른쪽 세로 사이드 패널", (() => { const r = host.shadowRoot.querySelector(".panel").getBoundingClientRect(); return r.top === 0 && Math.round(r.right) === innerWidth && Math.round(r.height) === innerHeight && Math.round(r.width) === 520; })());
     check("출퇴근 목록을 JWT 의 ID 로 호출", calls.some((c) => c.path === "/my-space/commute-status/list" && c.query.companyId === "com-1" && c.query.empId === "emp-1" && c.query.fromDate === "20261201"));
     const abs = calls.find((c) => c.path.endsWith("/my-absence/history"));
     check("부재 일정 호출에 JWT 헤더", abs && abs.headers.Authorization === JWT && abs.headers["jwt-value-path"] === "URL||/{t}/{c}/{e}/||-5" && abs.query.isAnnualOnly === "false");
@@ -62,7 +63,7 @@
     location.href = window.NWATT_LOADER_HREF;
     await wait(1200);
     const lh = document.getElementById("nwatt-bm-host");
-    check("로더로 패널이 열림", lh && lh.shadowRoot.textContent.includes("🔥 지금까지 1시간 50분 넘쳤어요"));
+    check("로더로 패널이 열림", lh && lh.shadowRoot.textContent.includes("🔥 지금까지 1시간 50분 초과했어요"));
     check("로더 script 태그는 정리됨", !document.querySelector('script[src*="nwatt.js"]'));
     location.href = window.NWATT_LOADER_HREF;
     await wait(1200);
