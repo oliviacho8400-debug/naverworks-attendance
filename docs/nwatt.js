@@ -1,0 +1,722 @@
+(function(){
+const NS = {NWATT_BM_VERSION:"2026.12.24-1055"};
+const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
+const chrome = (() => {
+const KEY = "nwatt.bm";
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || {}; } catch (_) { return {}; } };
+const save = (o) => { try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (_) { /* 저장 불가 */ } };
+return {
+storage: {
+local: {
+async get(keys) {
+const all = load();
+const ks = keys == null ? Object.keys(all) : typeof keys === "string" ? [keys] : keys;
+return Object.fromEntries(ks.filter((k) => k in all).map((k) => [k, all[k]]));
+},
+async set(patch) { save({ ...load(), ...patch }); },
+async remove(keys) { const all = load(); [].concat(keys).forEach((k) => delete all[k]); save(all); },
+},
+},
+};
+})();
+
+(function (root) {
+"use strict";
+const DEFAULT = [
+["2025-01-01", "신정"],
+["2025-01-27", "임시공휴일"],
+["2025-01-28", "설날 연휴"],
+["2025-01-29", "설날"],
+["2025-01-30", "설날 연휴"],
+["2025-03-01", "삼일절"],
+["2025-03-03", "대체공휴일(삼일절)"],
+["2025-05-01", "근로자의 날"],
+["2025-05-05", "어린이날·부처님오신날"],
+["2025-05-06", "대체공휴일"],
+["2025-06-03", "대통령 선거"],
+["2025-06-06", "현충일"],
+["2025-08-15", "광복절"],
+["2025-10-03", "개천절"],
+["2025-10-05", "추석 연휴"],
+["2025-10-06", "추석"],
+["2025-10-07", "추석 연휴"],
+["2025-10-08", "대체공휴일(추석)"],
+["2025-10-09", "한글날"],
+["2025-12-25", "성탄절"],
+["2026-01-01", "신정"],
+["2026-02-16", "설날 연휴"],
+["2026-02-17", "설날"],
+["2026-02-18", "설날 연휴"],
+["2026-03-01", "삼일절"],
+["2026-03-02", "대체공휴일(삼일절)"],
+["2026-05-01", "근로자의 날"],
+["2026-05-05", "어린이날"],
+["2026-05-24", "부처님오신날"],
+["2026-05-25", "대체공휴일(부처님오신날)"],
+["2026-06-03", "지방선거"],
+["2026-06-06", "현충일"],
+["2026-07-17", "제헌절"],
+["2026-08-15", "광복절"],
+["2026-08-17", "대체공휴일(광복절)"],
+["2026-09-24", "추석 연휴"],
+["2026-09-25", "추석"],
+["2026-09-26", "추석 연휴"],
+["2026-10-03", "개천절"],
+["2026-10-05", "대체공휴일(개천절)"],
+["2026-10-09", "한글날"],
+["2026-12-25", "성탄절"],
+["2027-01-01", "신정"],
+["2027-02-06", "설날 연휴"],
+["2027-02-07", "설날"],
+["2027-02-08", "설날 연휴"],
+["2027-02-09", "대체공휴일(설날)"],
+["2027-03-01", "삼일절"],
+["2027-05-01", "근로자의 날"],
+["2027-05-05", "어린이날"],
+["2027-05-13", "부처님오신날"],
+["2027-06-06", "현충일"],
+["2027-07-17", "제헌절"],
+["2027-08-15", "광복절"],
+["2027-08-16", "대체공휴일(광복절)"],
+["2027-09-14", "추석 연휴"],
+["2027-09-15", "추석"],
+["2027-09-16", "추석 연휴"],
+["2027-10-03", "개천절"],
+["2027-10-04", "대체공휴일(개천절)"],
+["2027-10-09", "한글날"],
+["2027-10-11", "대체공휴일(한글날)"],
+["2027-12-25", "성탄절"],
+["2027-12-27", "대체공휴일(성탄절)"],
+].map(([date, name]) => ({ date, name }));
+
+function parse(text) {
+const out = [], errors = [];
+String(text || "").split(/\r?\n/).forEach((line, i) => {
+const s = line.replace(/#.*/, "").trim();
+if (!s) return;
+const m = s.match(/^(\d{4}-\d{2}-\d{2})\s*(.*)$/);
+if (!m || isNaN(Date.parse(m[1]))) errors.push(`${i + 1}번째 줄: "${line.trim()}"`);
+else out.push({ date: m[1], name: m[2].trim() });
+});
+out.sort((a, b) => a.date.localeCompare(b.date));
+return { list: out, errors };
+}
+const format = (list) => list.map((h) => `${h.date} ${h.name || ""}`.trim()).join("\n");
+
+const api = { DEFAULT, parse, format };
+root.NWHolidays = api;
+if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+(function (root) {
+"use strict";
+
+const DAY = 480; // 하루 8시간 원칙
+const CAP = 600; // 10시간 넘으면 🎁 휴가 발생
+const LUNCH_START = 720; // 12:00
+const LUNCH_END = 780; // 13:00
+const CREDIT = { 연차: 480, 재택: 480, 반차: 240, 오전반차: 240, 오후반차: 240, 반반차: 120, 오전반반차: 120, 오후반반차: 120 };
+const FULL_DAY = ["연차", "재택"]; // 8시간 고정, 초과 인정 없음
+const REMOTE_IN = "09:00", REMOTE_OUT = "18:00"; // 재택 고정 근무시간
+const WD = ["일", "월", "화", "수", "목", "금", "토"];
+const isFullDay = (r) => FULL_DAY.includes(r.leave);
+
+const pad = (n) => String(n).padStart(2, "0");
+const toMin = (t) => { const [h, m] = String(t).split(":").map(Number); return h * 60 + m; };
+const hm = (m) => { const s = m < 0 ? "-" : ""; m = Math.abs(Math.round(m)); return `${s}${Math.floor(m / 60)}시간 ${pad(m % 60)}분`; };
+const dur = (m) => {
+m = Math.abs(Math.round(m));
+const h = Math.floor(m / 60), mm = m % 60;
+return h && mm ? `${h}시간 ${mm}분` : h ? `${h}시간` : `${mm}분`;
+};
+const clock = (m) => `${pad(Math.floor(m / 60))}:${pad(m % 60)}`;
+const isoDate = (y, m, d) => `${y}-${pad(m)}-${pad(d)}`;
+const weekday = (iso) => { const [y, m, d] = iso.split("-").map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+
+const lunchOverlap = (a, b) => Math.max(0, Math.min(b, LUNCH_END) - Math.max(a, LUNCH_START));
+
+function workedMinutes(r) {
+if (!r || !r.in || !r.out) return 0;
+const a = toMin(r.in), b = toMin(r.out);
+return b - a - lunchOverlap(a, b);
+}
+
+function dayCredit(r) {
+const credit = r.leaveMinutes != null ? r.leaveMinutes : CREDIT[r.leave] || 0;
+let worked = workedMinutes(r);
+if (r.leave && r.leave.startsWith("오후")) worked = Math.min(worked, DAY - credit);
+const day = isFullDay(r) ? credit : worked + credit;
+return { worked, credit, day, over: day - DAY, bonus: day > CAP };
+}
+
+function monthRange(year, month) {
+const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+return { start: isoDate(year, month, 1), end: isoDate(year, month, last), days: last };
+}
+
+function workdaysInMonth(year, month, holidays) {
+const hol = new Set(holidays || []);
+const { days } = monthRange(year, month);
+const out = [];
+for (let d = 1; d <= days; d++) {
+const iso = isoDate(year, month, d);
+const wd = weekday(iso);
+if (wd !== 0 && wd !== 6 && !hol.has(iso)) out.push(iso);
+}
+return out;
+}
+
+function leaveTime(start, need) {
+const n = Math.max(0, need);
+let end = start + n;
+end = start + n + lunchOverlap(start, end);
+return start + n + lunchOverlap(start, end);
+}
+
+const inProgress = (r, today) => r.date === today && !!r.in && !r.out && !isFullDay(r);
+
+/**
+* @param {{year:number, month:number, today:string, holidays?:string[], workdays?:string[], records?:object[]}} input
+*   month 는 1~12, today 는 "YYYY-MM-DD".
+*   workdays 를 주면(예: 네이버 웍스 API 의 dayTpCd=WORK) 그걸 근무일로 쓰고, 없으면 주말·holidays 로 계산.
+*/
+function computeMonth(input) {
+const { year, month, today } = input;
+const { start, end } = monthRange(year, month);
+const workdays = Array.isArray(input.workdays) ? [...input.workdays].sort() : workdaysInMonth(year, month, input.holidays);
+const standard = workdays.length * DAY;
+const lastDay = workdays[workdays.length - 1] || null;
+const byDate = {};
+for (const r of input.records || []) if (r && r.date) byDate[r.date] = r;
+
+let total = 0;
+const rows = [];
+for (const date of workdays) {
+const r = byDate[date];
+const label = `${date.slice(5)} (${WD[weekday(date)]})`;
+if (!r || (!r.in && !r.leave) || date > today) {
+const planned = r && date > today ? r.leaveLabel || r.leave || null : null;
+rows.push({ date, label, status: date > today ? "future" : "missing", isTodayDate: date === today, planned });
+continue;
+}
+const c = dayCredit(r);
+const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, ...c };
+if (r.leave === "재택") Object.assign(base, { in: REMOTE_IN, out: REMOTE_OUT, remote: true });
+if (inProgress(r, today)) {
+rows.push({ ...base, status: "today" });
+} else {
+rows.push({ ...base, status: "done", noOut: !!r.in && !r.out && !isFullDay(r) });
+total += c.day;
+}
+}
+
+let leaveAt = null, need = null;
+const todayRow = rows.find((x) => x.status === "today");
+if (todayRow && today === lastDay) {
+need = standard - total - (todayRow.credit || 0);
+leaveAt = leaveTime(toMin(todayRow.in), need);
+}
+
+const remoteToday = today === lastDay && !!(byDate[today] && byDate[today].leave === "재택");
+
+const diff = total - standard;
+const pastStandard = workdays.filter((d) => d < today).length * DAY;
+const pastTotal = rows.filter((x) => x.status === "done" && x.date < today).reduce((a, x) => a + x.day, 0);
+const bank = pastTotal - pastStandard;
+const left = workdays.filter((d) => d >= today).length;
+const remaining = Math.max(0, -diff);
+const perDay = left ? Math.round((standard - total) / left) : 0;
+return {
+year, month, today, start, end,
+workdayCount: workdays.length,
+lastWorkday: lastDay,
+standard, total, diff,
+state: diff < 0 ? "short" : "over",
+pastStandard, pastTotal, bank,
+left, remaining, perDay,
+bonusDays: rows.filter((x) => x.status === "done" && x.bonus).length,
+rows,
+need,
+leaveAt,
+leaveAtText: leaveAt != null ? clock(leaveAt) : null,
+remoteToday,
+};
+}
+
+const api = {
+DAY, CAP, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
+toMin, hm, dur, clock, lunchOverlap, workedMinutes, dayCredit,
+monthRange, workdaysInMonth, leaveTime, computeMonth,
+};
+root.NWCalc = api;
+if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+(function (root) {
+"use strict";
+const DEFAULTS = {
+adapter: "naverworks", // "naverworks" | "mock"
+holidays: null, // null 이면 내장 목록(NWHolidays.DEFAULT) 사용, 아니면 [{date, name}]
+collapsed: false, // 패널 접힘 상태
+};
+
+async function get() {
+const saved = await chrome.storage.local.get(Object.keys(DEFAULTS));
+return { ...DEFAULTS, ...saved };
+}
+const set = (patch) => chrome.storage.local.set(patch);
+const holidayList = (s) => (Array.isArray(s.holidays) ? s.holidays : root.NWHolidays.DEFAULT);
+const holidayDates = (s) => holidayList(s).map((h) => h.date);
+
+const todayISO = (d = new Date()) => d.toLocaleDateString("sv-SE");
+
+root.NWSettings = { DEFAULTS, get, set, holidayList, holidayDates, todayISO };
+})(globalThis);
+
+(function (root) {
+"use strict";
+const registry = {};
+root.NWAdapters = {
+register(a) { registry[a.id] = a; },
+get(id) { return registry[id] || registry.mock; },
+list() { return Object.values(registry); },
+};
+})(globalThis);
+
+(function (root) {
+"use strict";
+
+const LIST_PATH = "/my-space/commute-status/list";
+const TOKEN_PATH = "/apigw/auth-jwt/access-token";
+const PAGE_URL = "https://workplace.worksmobile.com/my-space/commute-status";
+const AFTERNOON_BEFORE = 15 * 60; // 이 시각 전에 퇴근했으면 오후 휴가로 추정
+const ACCEPT = "application/json, text/plain, */*";
+
+const pad = (n) => String(n).padStart(2, "0");
+const isHHMM = (s) => typeof s === "string" && /^\d{4}$/.test(s);
+const hhmm = (s) => (isHHMM(s) ? `${s.slice(0, 2)}:${s.slice(2)}` : null);
+const minutes = (s) => (isHHMM(s) ? Number(s.slice(0, 2)) * 60 + Number(s.slice(2)) : 0);
+const clockMin = (t) => { const [h, m] = t.split(":").map(Number); return h * 60 + m; };
+const ymd = (s) => `${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}`;
+const label = (m) => `${Math.floor(m / 60)}시간${m % 60 ? ` ${m % 60}분` : ""}`;
+const baseUrl = () => (typeof location !== "undefined" ? location.href : "https://workplace.worksmobile.com/");
+
+
+function leaveOf(absence, out) {
+if (!absence) return {};
+if (absence >= 480) return { leave: "연차", leaveLabel: "연차·재택" };
+const side = out && clockMin(out) < AFTERNOON_BEFORE ? "오후" : "오전";
+if (absence === 240) return { leave: `${side}반차` };
+if (absence === 120) return { leave: `${side}반반차` };
+return { leave: `${side}부재`, leaveMinutes: absence, leaveLabel: `${side} 부재 ${label(absence)}` };
+}
+
+/** 출퇴근 목록 응답 → Record[] (하루 1개, workday 플래그 포함). 순수 함수. */
+function parseResponse(json) {
+const data = (json && json.data) || {};
+const list = data.addDummyList || data.list || [];
+const seen = new Set();
+const out = [];
+for (const it of list) {
+if (!it || !/^\d{8}$/.test(it.checkYmd || "")) continue;
+const date = ymd(it.checkYmd);
+if (seen.has(date)) continue;
+seen.add(date);
+const rec = { date, workday: it.dayTpCd === "WORK" };
+const inT = hhmm(it.realInHm), outT = hhmm(it.realOutHm);
+if (inT) rec.in = inT;
+if (outT) rec.out = outT;
+Object.assign(rec, leaveOf(minutes(it.absenceTime), outT));
+out.push(rec);
+}
+return out.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+function listUrl(ids, year, month) {
+const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+const q = new URLSearchParams({
+companyId: ids.companyId,
+fromDate: `${year}${pad(month)}01`,
+toDate: `${year}${pad(month)}${pad(last)}`,
+empId: ids.empId,
+_: String(Date.now()),
+});
+return `${LIST_PATH}?${q}`;
+}
+
+function idsFromUrl(u) {
+try {
+const url = new URL(u, baseUrl());
+if (!url.pathname.endsWith(LIST_PATH)) return null;
+const companyId = url.searchParams.get("companyId"), empId = url.searchParams.get("empId");
+return companyId && empId ? { companyId, empId } : null;
+} catch (_) {
+return null;
+}
+}
+
+
+function jwtFromText(text) {
+const s = String(text || "").trim().replace(/^"|"$/g, "");
+const m = s.match(/[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*/);
+return m ? m[0] : null;
+}
+
+function idsFromJwt(jwt) {
+try {
+const part = String(jwt).split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+const bin = atob(part + "=".repeat((4 - (part.length % 4)) % 4));
+const json = JSON.parse(decodeURIComponent(Array.from(bin, (c) => "%" + c.charCodeAt(0).toString(16).padStart(2, "0")).join("")));
+return json.sub && json.companyId ? { companyId: json.companyId, empId: json.sub } : null;
+} catch (_) {
+return null;
+}
+}
+
+async function fetchJwt() {
+try {
+const res = await fetch(TOKEN_PATH, { credentials: "include", headers: { Accept: ACCEPT } });
+return res.ok ? jwtFromText(await res.text()) : null;
+} catch (_) {
+return null;
+}
+}
+
+async function findIds(jwt) {
+let ids = jwt && idsFromJwt(jwt);
+if (!ids) {
+const urls = performance.getEntriesByType("resource").map((e) => e.name).reverse();
+for (const u of urls) if ((ids = idsFromUrl(u))) break;
+}
+if (ids) {
+chrome.storage.local.set({ naverworksIds: ids });
+return ids;
+}
+const { naverworksIds } = await chrome.storage.local.get("naverworksIds");
+return naverworksIds || null;
+}
+
+
+const absencePath = (year) =>
+`/apigw/hrs/-/r2/user/my-absence/history?${new URLSearchParams({ year: String(year), isAnnualOnly: "false", absenceCode: "ALL", locale: "ko_KR" })}`;
+
+function durationMinutes(s) {
+s = String(s || "");
+const d = s.match(/([\d.]+)\s*일/);
+if (d) return Math.round(Number(d[1]) * 480);
+const h = s.match(/(\d+)\s*시간/), m = s.match(/(\d+)\s*분/);
+return h || m ? (h ? Number(h[1]) * 60 : 0) + (m ? Number(m[1]) : 0) : null;
+}
+
+function* eachDate(from, to) {
+const d = new Date(`${from}T00:00:00Z`), end = new Date(`${to}T00:00:00Z`);
+for (let i = 0; d <= end && i < 366; i++, d.setUTCDate(d.getUTCDate() + 1)) yield d.toISOString().slice(0, 10);
+}
+
+/** 부재 일정 응답 → [{ date, kind, minutes, start?, end? }]. 순수 함수. */
+function parseAbsenceResponse(json) {
+const list = (json && (json.content || (json.data && json.data.content))) || [];
+const out = [];
+for (const it of list) {
+if (!it) continue;
+const kind = String(it.leaveName || "");
+const msg = String(it.leavePeriodMessage || "");
+const one = msg.match(/^\s*(\d{4})\.(\d{2})\.(\d{2})\s*\(([^/)]*)\/\s*(\d{1,2}:\d{2})\s*~\s*(\d{1,2}:\d{2})\s*\)/);
+if (one) {
+const mins = durationMinutes(one[4]);
+out.push({ date: `${one[1]}-${one[2]}-${one[3]}`, kind, minutes: mins != null ? mins : durationMinutes(it.leaveDay), start: one[5].padStart(5, "0"), end: one[6].padStart(5, "0") });
+continue;
+}
+const dates = [...msg.matchAll(/(\d{4})\.(\d{2})\.(\d{2})/g)].map((m) => `${m[1]}-${m[2]}-${m[3]}`);
+if (dates.length >= 2 && dates[0] < dates[dates.length - 1]) {
+for (const date of eachDate(dates[0], dates[dates.length - 1])) out.push({ date, kind, minutes: 480 });
+continue;
+}
+const start = /^\d{8}$/.test(it.startDate || "") ? ymd(it.startDate) : dates[0];
+if (start) out.push({ date: start, kind, minutes: Math.min(480, durationMinutes(it.leaveDay) || 480) });
+}
+return out;
+}
+
+/** 부재 일정으로 기록 보정 (순수 함수): 재택은 8h 고정, 반차/반반차는 시간대로 오전/오후 판단 */
+function applyAbsences(records, absences) {
+const byDate = {};
+for (const a of absences || []) (byDate[a.date] = byDate[a.date] || []).push(a);
+return records.map((r) => {
+const list = byDate[r.date];
+if (!list) return r;
+const out = { ...r };
+if (list.some((a) => /재택/.test(a.kind))) {
+delete out.leaveMinutes;
+return Object.assign(out, { leave: "재택", leaveLabel: "재택" });
+}
+const full = list.find((a) => a.minutes >= 480);
+if (full) {
+delete out.leaveMinutes;
+return Object.assign(out, { leave: "연차", leaveLabel: full.kind || "연차" });
+}
+const part = list.find((a) => a.minutes > 0 && a.start);
+if (part) {
+const side = clockMin(part.start) >= 12 * 60 ? "오후" : "오전";
+const total = list.reduce((s, a) => s + (a.minutes || 0), 0);
+delete out.leaveMinutes;
+delete out.leaveLabel;
+if (total === 240) out.leave = `${side}반차`;
+else if (total === 120) out.leave = `${side}반반차`;
+else Object.assign(out, { leave: `${side}부재`, leaveMinutes: total, leaveLabel: `${side} 부재 ${label(total)}` });
+}
+return out;
+});
+}
+
+async function fetchAbsences(year, jwt) {
+if (!jwt) return null;
+try {
+const res = await fetch(absencePath(year), {
+credentials: "include",
+headers: { Authorization: jwt, "jwt-value-path": "URL||/{t}/{c}/{e}/||-5", Accept: ACCEPT },
+});
+return res.ok ? parseAbsenceResponse(await res.json()) : null;
+} catch (_) {
+return null;
+}
+}
+
+
+async function fetchCommute(ids, year, month) {
+let failure;
+try {
+const res = await fetch(listUrl(ids, year, month), { credentials: "include", headers: { Accept: ACCEPT } });
+if (res.ok) {
+const json = await res.json();
+if (json && json.success !== false) return parseResponse(json);
+failure = `응답 실패: ${json && (json.message || json.resultCode)}`;
+} else failure = `HTTP ${res.status}`;
+} catch (err) {
+failure = String((err && err.message) || err);
+}
+throw new Error(`출퇴근 기록을 가져오지 못했어요 (${failure}). 네이버 웍스에 로그인돼 있는지 확인하고 새로고침해 보세요. 계속되면 개발자에게 알려 주세요.`);
+}
+
+async function fetchMonthRecords(year, month) {
+const jwt = await fetchJwt();
+const ids = await findIds(jwt);
+if (!ids) {
+throw new Error(`내 근태 정보를 찾지 못했어요. 네이버 웍스에 로그인한 뒤 근태 관리 > 출퇴근 현황(${PAGE_URL})을 열어 주세요.`);
+}
+const [records, absences] = await Promise.all([fetchCommute(ids, year, month), fetchAbsences(year, jwt)]);
+return absences ? applyAbsences(records, absences) : records;
+}
+
+const api = {
+LIST_PATH, PAGE_URL,
+parseResponse, leaveOf, listUrl, idsFromUrl,
+jwtFromText, idsFromJwt,
+absencePath, durationMinutes, parseAbsenceResponse, applyAbsences,
+};
+root.NWNaverWorks = api;
+if (typeof module !== "undefined" && module.exports) module.exports = api;
+
+if (root.NWAdapters) {
+root.NWAdapters.register({
+id: "naverworks",
+name: "네이버 웍스 출퇴근 현황",
+isMock: false,
+matchesPage: (loc) => loc.hostname === "workplace.worksmobile.com",
+fetchMonthRecords,
+});
+}
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+(function (root) {
+"use strict";
+const { dur } = root.NWCalc;
+
+const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+const CSS = `
+.nwatt{font:13px/1.45 system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717}
+.nwatt h3{margin:0 0 10px;font-size:14px}
+.nwatt .sub{color:#737373;font-weight:400;font-size:12px}
+.nwatt .banner{background:#fef3c7;color:#92400e;border-radius:6px;padding:6px 8px;margin-bottom:10px;font-size:12px}
+.nwatt .error{background:#fee2e2;color:#991b1b;border-radius:6px;padding:8px;font-size:12px}
+.nwatt .cmp{display:grid;grid-template-columns:86px 1fr auto;gap:6px 10px;align-items:center;margin-bottom:6px}
+.nwatt .bar{height:12px;border-radius:6px;background:#eee;overflow:hidden}
+.nwatt .fill{height:100%;border-radius:6px}
+.nwatt .std{background:#a3a3a3}
+.nwatt .me.short{background:#60a5fa}.nwatt .me.over{background:#ef4444}
+.nwatt .big{font-size:18px;font-weight:600;margin:8px 0 2px}
+.nwatt .rest{margin:0 0 10px;color:#404040}
+.nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}
+.nwatt .leave{font-size:16px;font-weight:700;margin:2px 0 10px;color:#ef4444}
+.nwatt table{border-collapse:collapse;width:100%;font-size:12px}
+.nwatt td{padding:5px 4px;border-bottom:1px solid #e5e5e5;vertical-align:top}
+.nwatt td.d{white-space:nowrap;width:68px}
+.nwatt td.t{white-space:nowrap}
+.nwatt td .small{color:#737373;font-size:11px}
+.nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}
+.nwatt tr.muted td{color:#a3a3a3}
+.nwatt tr.today td{background:#fff7ed}
+.nwatt .foot{color:#a3a3a3;font-size:11px;margin-top:8px}
+`;
+
+const PANEL_CSS = `
+:host{all:initial}
+.panel{position:fixed;top:0;right:0;bottom:0;z-index:2147483646;width:420px;max-width:100vw;display:flex;flex-direction:column;
+background:#fff;border-left:1px solid #e5e5e5;box-shadow:-4px 0 16px rgba(0,0,0,.12);
+font:13px system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-sizing:border-box}
+.panel.collapsed{top:auto;right:16px;bottom:16px;width:auto;border:1px solid #e5e5e5;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.15)}
+.head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid #eee;cursor:pointer;user-select:none}
+.collapsed .head{border-bottom:0;padding:8px 10px}
+.head .title{font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head button{border:0;background:#f5f5f5;border-radius:6px;padding:3px 7px;cursor:pointer;font:inherit}
+.head button:hover{background:#e5e5e5}
+.body{flex:1;overflow:auto;padding:12px 14px}
+.collapsed .body,.collapsed .act{display:none}
+`;
+
+function dayText(over, bonus) {
+const t = over > 0 ? `🔥 ${dur(over)} 넘쳤어요` : over < 0 ? `😢 ${dur(over)} 모자라요` : "✅ 딱 맞아요";
+return bonus ? `${t} 🎁 휴가 생겼어요` : t;
+}
+const bankText = (bank) =>
+bank > 0 ? `🔥 지금까지 ${dur(bank)} 넘쳤어요` : bank < 0 ? `😢 지금까지 ${dur(bank)} 모자라요` : "✅ 지금까지 딱 맞아요";
+function restText(s) {
+if (s.diff >= 0) return s.diff > 0 ? `🎉 이번 달 다 채웠어요 (${dur(s.diff)} 넘쳤어요)` : "🎉 이번 달 딱 다 채웠어요";
+return `이번 달 ${dur(s.remaining)} 더 일하면 돼요${s.left ? ` (남은 ${s.left}일, 하루 평균 ${dur(s.perDay)})` : ""}`;
+}
+function leaveText(s) {
+if (s.remoteToday) return "🏠 오늘은 재택이라 18:00 퇴근이에요";
+if (s.leaveAtText == null) return null;
+return s.need <= 0 ? "🏃 이미 다 채웠어요! 지금 퇴근해도 돼요" : `🏃 오늘은 ${s.leaveAtText}에 퇴근하면 돼요`;
+}
+function headText(result) {
+if (!result) return "⏱ 근무시간 계산 중…";
+if (result.error) return "⏱ 근무시간 (오류)";
+const s = result.summary;
+const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && s.need > 0 ? ` · 🏃 ${s.leaveAtText} 퇴근` : "";
+return `⏱ ${bankText(s.bank)}${tail}`;
+}
+
+function row(x, s) {
+const d = `<td class="d">${x.label}</td>`;
+if (x.status === "future") return `<tr class="muted">${d}<td colspan="2">예정${x.planned ? ` · ${esc(x.planned)}` : ""}</td></tr>`;
+if (x.status === "missing") return `<tr class="muted">${d}<td colspan="2">${x.isTodayDate ? "아직 출근 기록 없음" : "기록 없음"}</td></tr>`;
+const leave = x.remote ? "" : esc(x.leaveLabel || x.leave || "");
+const small = (parts) => (parts.filter(Boolean).length ? `<div class="small">${parts.filter(Boolean).join(" · ")}</div>` : "");
+if (x.status === "today") {
+const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근해도 돼요" : `👉 <b>${s.leaveAtText}</b>에 퇴근하면 돼요`) : "근무 중";
+return `<tr class="today">${d}<td class="t">${esc(x.in)} ~ 근무 중${small([leave])}</td><td>${tip}</td></tr>`;
+}
+const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "";
+const time = x.remote ? `${x.in} ~ ${x.out} (재택)`
+: x.leave === "연차" ? "-"
+: x.noOut ? `${esc(x.in)} ~ (퇴근 기록 없음)` : `${esc(x.in)} ~ ${esc(x.out)}`;
+return `<tr>${d}<td class="t">${time}${small([leave, dur(x.day)])}</td><td class="${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
+}
+
+/** @param s computeMonth 결과, @param meta {isMock, adapterName, computedAt} */
+function html(s, meta = {}) {
+const max = Math.max(s.standard, s.total, 1);
+const short = s.diff < 0;
+const lt = leaveText(s);
+const leave = lt ? `<div class="leave">${lt}</div>` : "";
+return `<div class="nwatt">
+${meta.isMock ? `<div class="banner">⚠️ 샘플 데이터예요. 설정에서 데이터 소스를 "네이버 웍스"로 바꾸면 실제 기록을 씁니다.</div>` : ""}
+<h3>${s.month}월 근무시간 <span class="sub">${s.start} ~ ${s.end} · 근무일 ${s.workdayCount}일</span></h3>
+<div class="cmp"><span>표준 근무시간</span><div class="bar"><div class="fill std" style="width:${(s.standard / max) * 100}%"></div></div><b>${dur(s.standard)}</b></div>
+<div class="cmp"><span>내 근무시간</span><div class="bar"><div class="fill me ${short ? "short" : "over"}" style="width:${(s.total / max) * 100}%"></div></div><b>${dur(s.total)}</b></div>
+<div class="big ${s.bank < 0 ? "short" : "over"}">${bankText(s.bank)}</div>
+<div class="rest">${restText(s)}</div>
+${leave}
+${s.bonusDays ? `<div>🎁 이번 달 휴가 생긴 날: ${s.bonusDays}일</div>` : ""}
+<table>${s.rows.map((x) => row(x, s)).join("")}</table>
+<div class="foot">${esc(meta.adapterName || "")}${meta.computedAt ? ` · ${esc(new Date(meta.computedAt).toLocaleString("ko-KR"))} 계산` : ""}</div>
+</div>`;
+}
+
+const errorHtml = (msg) => `<div class="nwatt"><div class="error">${esc(msg)}</div></div>`;
+
+const api = { CSS, PANEL_CSS, html, errorHtml, esc, dayText, bankText, restText, leaveText, headText };
+root.NWRender = api;
+if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);
+
+(function (root) {
+"use strict";
+const { NWSettings, NWAdapters, NWCalc, NWRender } = root;
+const HOST = "workplace.worksmobile.com";
+const PAGE_URL = "https://workplace.worksmobile.com/my-space/commute-status";
+const HOST_ID = "nwatt-bm-host";
+
+if (location.hostname !== HOST && !window.NWATT_BM_ANY_HOST) {
+if (confirm("네이버 웍스 출퇴근 현황 화면에서 눌러 주세요.\n\n지금 출퇴근 현황 화면으로 이동할까요?")) location.href = PAGE_URL;
+return;
+}
+
+const existing = document.getElementById(HOST_ID);
+if (existing) { existing.remove(); return; } // 다시 누르면 닫기
+
+let settings = { collapsed: false };
+let last = null;
+const host = document.createElement("div");
+host.id = HOST_ID;
+const shadow = host.attachShadow({ mode: "open" });
+document.documentElement.appendChild(host);
+
+async function compute() {
+settings = await NWSettings.get();
+const adapter = NWAdapters.get("naverworks");
+const now = new Date();
+const today = NWSettings.todayISO(now);
+const year = now.getFullYear(), month = now.getMonth() + 1;
+const holidays = NWSettings.holidayDates(settings);
+const meta = { adapterName: `네이버 웍스 출퇴근 현황 · 북마크 버전 ${root.NWATT_BM_VERSION || ""}`.trim(), isMock: false, computedAt: Date.now() };
+try {
+const records = await adapter.fetchMonthRecords(year, month, { today, holidays });
+const workdays = records.some((r) => typeof r.workday === "boolean") ? records.filter((r) => r.workday).map((r) => r.date) : undefined;
+last = { summary: NWCalc.computeMonth({ year, month, today, holidays, workdays, records }), meta };
+} catch (err) {
+last = { error: String((err && err.message) || err), meta };
+}
+}
+
+function render() {
+const collapsed = !!settings.collapsed;
+const body = !last ? "" : last.error ? NWRender.errorHtml(last.error) : NWRender.html(last.summary, last.meta);
+shadow.innerHTML = `<style>${NWRender.PANEL_CSS}${NWRender.CSS}</style>
+<div class="panel ${collapsed ? "collapsed" : ""}">
+<div class="head" data-act="toggle">
+<span class="title">${NWRender.esc(NWRender.headText(last))}</span>
+<span class="act"><button data-act="refresh" title="다시 계산">↻</button></span>
+<button data-act="toggle" title="${collapsed ? "펼치기" : "접기"}">${collapsed ? "◂" : "▸"}</button>
+<button data-act="close" title="닫기 (북마크를 다시 눌러도 닫혀요)">✕</button>
+</div>
+<div class="body">${body}</div>
+</div>`;
+shadow.querySelector(".panel").addEventListener("click", onClick);
+}
+
+async function onClick(e) {
+const btn = e.target.closest("[data-act]");
+if (!btn) return;
+e.stopPropagation();
+const act = btn.dataset.act;
+if (act === "toggle") {
+settings.collapsed = !settings.collapsed;
+await NWSettings.set({ collapsed: settings.collapsed });
+render();
+} else if (act === "close") {
+host.remove();
+} else if (act === "refresh") {
+last = null;
+render();
+await compute();
+render();
+}
+}
+
+NWSettings.get().then((s) => { settings = s; render(); return compute(); }).then(render);
+})(globalThis);
+
+})();

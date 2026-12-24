@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>패널 미리보기 (fixture)</title>
+<style>body{font:14px system-ui,"Malgun Gothic",sans-serif;margin:24px;background:#f5f5f5}</style>
+</head>
+<body>
+<h1>패널 미리보기</h1>
+<p>확장을 설치하지 않고 content script 패널을 확인하는 개발용 페이지. <code>chrome</code> API 는 가짜(메모리)이고,
+데이터는 tests/fixtures/commute-dec.js (2026년 12월, 실제 응답 형식의 합성 데이터). <code>?today=2026-12-31</code> 로 "오늘"을, <code>&amp;collapsed=1</code> 로 접힌 상태를 볼 수 있어요.</p>
+<script src="chrome-stub.js"></script>
+<script src="../src/holidays.js"></script>
+<script src="../src/calc.js"></script>
+<script src="../src/settings.js"></script>
+<script src="../src/adapters/index.js"></script>
+<script src="../src/adapters/mock.js"></script>
+<script src="../src/adapters/naverworks.js"></script>
+<script src="fixtures/commute-dec.js"></script>
+<script src="fixtures/absence-2026.js"></script>
+<script src="preview-adapter.js"></script>
+<script src="../src/render.js"></script>
+<script src="../src/content.js"></script>
+</body>
+</html>

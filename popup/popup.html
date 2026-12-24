@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>근무시간</title>
+<style>
+body{margin:0;width:460px;padding:12px;font:13px system-ui,-apple-system,"Malgun Gothic",sans-serif}
+.bar{display:flex;gap:6px;margin-bottom:10px}
+.bar button{border:1px solid #d4d4d4;background:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font:inherit}
+.bar .sp{flex:1}
+.note{color:#737373;font-size:12px;margin-bottom:8px}
+#out table{display:block;max-height:300px;overflow:auto}
+</style>
+</head>
+<body>
+<div class="bar">
+  <button id="refresh" title="다시 계산">↻ 새로고침</button>
+  <button id="open">출퇴근 현황 열기</button>
+  <span class="sp"></span>
+  <button id="options" title="설정">⚙</button>
+</div>
+<div id="note" class="note"></div>
+<div id="out">불러오는 중…</div>
+<script src="../src/holidays.js"></script>
+<script src="../src/calc.js"></script>
+<script src="../src/settings.js"></script>
+<script src="../src/adapters/index.js"></script>
+<script src="../src/adapters/mock.js"></script>
+<script src="../src/render.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>

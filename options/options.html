@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>네이버 웍스 근무시간 계산기 설정</title>
+<style>
+body{max-width:720px;margin:24px auto;padding:0 16px;font:14px/1.6 system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717}
+h1{font-size:20px}
+h2{font-size:16px;margin-top:28px;border-bottom:1px solid #e5e5e5;padding-bottom:4px}
+label{display:block;margin:6px 0}
+.hint{color:#737373;font-size:12px}
+textarea{width:100%;height:320px;font:13px ui-monospace,Consolas,monospace;box-sizing:border-box}
+button{border:1px solid #d4d4d4;background:#fff;border-radius:6px;padding:5px 12px;cursor:pointer;font:inherit}
+button.primary{background:#171717;color:#fff;border-color:#171717}
+#status{margin-left:8px}
+.err{color:#b91c1c;white-space:pre-line}
+</style>
+</head>
+<body>
+<h1>⏱ 네이버 웍스 근무시간 계산기 설정</h1>
+<p class="hint">모든 설정과 근태 데이터는 이 브라우저(chrome.storage.local)에만 저장되고 외부로 전송되지 않아요.</p>
+
+<h2>데이터 소스</h2>
+<label><input type="radio" name="adapter" value="naverworks"> 네이버 웍스 출퇴근 현황 (실제 기록)</label>
+<label><input type="radio" name="adapter" value="mock"> 샘플 데이터 (화면 확인용)</label>
+<p><button id="forget">기억된 내 근태 ID·마지막 결과 지우기</button> <span class="hint">다른 계정으로 바꿨을 때 사용</span></p>
+
+
+<h2>공휴일</h2>
+<p class="hint">한 줄에 하나씩 <code>YYYY-MM-DD 이름</code>. <code>#</code> 뒤는 주석.
+네이버 웍스 데이터 소스는 API 가 알려 주는 근무일을 우선 쓰므로, 이 목록은 샘플 데이터나 API 근무일 정보가 없을 때 쓰입니다.</p>
+<textarea id="holidays" spellcheck="false"></textarea>
+<div id="holidayErr" class="err"></div>
+<p><button id="resetHolidays">내장 목록으로 되돌리기</button></p>
+
+<p><button id="save" class="primary">저장</button><span id="status"></span></p>
+
+<script src="../src/holidays.js"></script>
+<script src="../src/settings.js"></script>
+<script src="options.js"></script>
+</body>
+</html>

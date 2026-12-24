@@ -1,0 +1,123 @@
+// 계산 결과(NWCalc.computeMonth 반환값) -> HTML. 패널(shadow DOM)과 팝업이 같이 쓴다.
+(function (root) {
+  "use strict";
+  const { dur } = root.NWCalc;
+
+  const esc = (s) => String(s == null ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+  const CSS = `
+.nwatt{font:13px/1.45 system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717}
+.nwatt h3{margin:0 0 10px;font-size:14px}
+.nwatt .sub{color:#737373;font-weight:400;font-size:12px}
+.nwatt .banner{background:#fef3c7;color:#92400e;border-radius:6px;padding:6px 8px;margin-bottom:10px;font-size:12px}
+.nwatt .error{background:#fee2e2;color:#991b1b;border-radius:6px;padding:8px;font-size:12px}
+.nwatt .cmp{display:grid;grid-template-columns:86px 1fr auto;gap:6px 10px;align-items:center;margin-bottom:6px}
+.nwatt .bar{height:12px;border-radius:6px;background:#eee;overflow:hidden}
+.nwatt .fill{height:100%;border-radius:6px}
+.nwatt .std{background:#a3a3a3}
+.nwatt .me.short{background:#60a5fa}.nwatt .me.over{background:#ef4444}
+.nwatt .big{font-size:18px;font-weight:600;margin:8px 0 2px}
+.nwatt .rest{margin:0 0 10px;color:#404040}
+.nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}
+.nwatt .leave{font-size:16px;font-weight:700;margin:2px 0 10px;color:#ef4444}
+.nwatt table{border-collapse:collapse;width:100%;font-size:12px}
+.nwatt td{padding:5px 4px;border-bottom:1px solid #e5e5e5;vertical-align:top}
+.nwatt td.d{white-space:nowrap;width:68px}
+.nwatt td.t{white-space:nowrap}
+.nwatt td .small{color:#737373;font-size:11px}
+.nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}
+.nwatt tr.muted td{color:#a3a3a3}
+.nwatt tr.today td{background:#fff7ed}
+.nwatt .foot{color:#a3a3a3;font-size:11px;margin-top:8px}
+`;
+
+  // 화면 오른쪽에 붙는 세로 사이드 패널 (확장 content script 와 북마크 버전 공용, shadow DOM 안에서 사용)
+  // 접으면 오른쪽 아래 작은 제목줄만 남는다.
+  const PANEL_CSS = `
+:host{all:initial}
+.panel{position:fixed;top:0;right:0;bottom:0;z-index:2147483646;width:420px;max-width:100vw;display:flex;flex-direction:column;
+  background:#fff;border-left:1px solid #e5e5e5;box-shadow:-4px 0 16px rgba(0,0,0,.12);
+  font:13px system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-sizing:border-box}
+.panel.collapsed{top:auto;right:16px;bottom:16px;width:auto;border:1px solid #e5e5e5;border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.15)}
+.head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid #eee;cursor:pointer;user-select:none}
+.collapsed .head{border-bottom:0;padding:8px 10px}
+.head .title{font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.head button{border:0;background:#f5f5f5;border-radius:6px;padding:3px 7px;cursor:pointer;font:inherit}
+.head button:hover{background:#e5e5e5}
+.body{flex:1;overflow:auto;padding:12px 14px}
+.collapsed .body,.collapsed .act{display:none}
+`;
+
+  // ---- 말하듯이 쓰는 문구 ----
+  // 하루: 넘친 날 / 모자란 날 / 딱 맞은 날 (+ 10시간 넘으면 휴가)
+  function dayText(over, bonus) {
+    const t = over > 0 ? `🔥 ${dur(over)} 넘쳤어요` : over < 0 ? `😢 ${dur(over)} 모자라요` : "✅ 딱 맞아요";
+    return bonus ? `${t} 🎁 휴가 생겼어요` : t;
+  }
+  // 지금까지(어제까지) 넘침/모자람
+  const bankText = (bank) =>
+    bank > 0 ? `🔥 지금까지 ${dur(bank)} 넘쳤어요` : bank < 0 ? `😢 지금까지 ${dur(bank)} 모자라요` : "✅ 지금까지 딱 맞아요";
+  // 이번 달 남은 시간
+  function restText(s) {
+    if (s.diff >= 0) return s.diff > 0 ? `🎉 이번 달 다 채웠어요 (${dur(s.diff)} 넘쳤어요)` : "🎉 이번 달 딱 다 채웠어요";
+    return `이번 달 ${dur(s.remaining)} 더 일하면 돼요${s.left ? ` (남은 ${s.left}일, 하루 평균 ${dur(s.perDay)})` : ""}`;
+  }
+  // 오늘 퇴근 안내 (마지막 근무일)
+  function leaveText(s) {
+    if (s.remoteToday) return "🏠 오늘은 재택이라 18:00 퇴근이에요";
+    if (s.leaveAtText == null) return null;
+    return s.need <= 0 ? "🏃 이미 다 채웠어요! 지금 퇴근해도 돼요" : `🏃 오늘은 ${s.leaveAtText}에 퇴근하면 돼요`;
+  }
+  // 패널 제목줄 한 줄 요약. result = { summary?, error? } | null
+  function headText(result) {
+    if (!result) return "⏱ 근무시간 계산 중…";
+    if (result.error) return "⏱ 근무시간 (오류)";
+    const s = result.summary;
+    const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && s.need > 0 ? ` · 🏃 ${s.leaveAtText} 퇴근` : "";
+    return `⏱ ${bankText(s.bank)}${tail}`;
+  }
+
+  // 일별 표: 날짜 / 출퇴근 (아래 작은 글씨: 휴가 종류 · 인정 시간) / 결과 문구
+  function row(x, s) {
+    const d = `<td class="d">${x.label}</td>`;
+    if (x.status === "future") return `<tr class="muted">${d}<td colspan="2">예정${x.planned ? ` · ${esc(x.planned)}` : ""}</td></tr>`;
+    if (x.status === "missing") return `<tr class="muted">${d}<td colspan="2">${x.isTodayDate ? "아직 출근 기록 없음" : "기록 없음"}</td></tr>`;
+    const leave = x.remote ? "" : esc(x.leaveLabel || x.leave || "");
+    const small = (parts) => (parts.filter(Boolean).length ? `<div class="small">${parts.filter(Boolean).join(" · ")}</div>` : "");
+    if (x.status === "today") {
+      const tip = s.leaveAtText ? (s.need <= 0 ? "지금 퇴근해도 돼요" : `👉 <b>${s.leaveAtText}</b>에 퇴근하면 돼요`) : "근무 중";
+      return `<tr class="today">${d}<td class="t">${esc(x.in)} ~ 근무 중${small([leave])}</td><td>${tip}</td></tr>`;
+    }
+    const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "";
+    const time = x.remote ? `${x.in} ~ ${x.out} (재택)`
+      : x.leave === "연차" ? "-"
+      : x.noOut ? `${esc(x.in)} ~ (퇴근 기록 없음)` : `${esc(x.in)} ~ ${esc(x.out)}`;
+    return `<tr>${d}<td class="t">${time}${small([leave, dur(x.day)])}</td><td class="${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
+  }
+
+  /** @param s computeMonth 결과, @param meta {isMock, adapterName, computedAt} */
+  function html(s, meta = {}) {
+    const max = Math.max(s.standard, s.total, 1);
+    const short = s.diff < 0;
+    const lt = leaveText(s);
+    const leave = lt ? `<div class="leave">${lt}</div>` : "";
+    return `<div class="nwatt">
+${meta.isMock ? `<div class="banner">⚠️ 샘플 데이터예요. 설정에서 데이터 소스를 "네이버 웍스"로 바꾸면 실제 기록을 씁니다.</div>` : ""}
+<h3>${s.month}월 근무시간 <span class="sub">${s.start} ~ ${s.end} · 근무일 ${s.workdayCount}일</span></h3>
+<div class="cmp"><span>표준 근무시간</span><div class="bar"><div class="fill std" style="width:${(s.standard / max) * 100}%"></div></div><b>${dur(s.standard)}</b></div>
+<div class="cmp"><span>내 근무시간</span><div class="bar"><div class="fill me ${short ? "short" : "over"}" style="width:${(s.total / max) * 100}%"></div></div><b>${dur(s.total)}</b></div>
+<div class="big ${s.bank < 0 ? "short" : "over"}">${bankText(s.bank)}</div>
+<div class="rest">${restText(s)}</div>
+${leave}
+${s.bonusDays ? `<div>🎁 이번 달 휴가 생긴 날: ${s.bonusDays}일</div>` : ""}
+<table>${s.rows.map((x) => row(x, s)).join("")}</table>
+<div class="foot">${esc(meta.adapterName || "")}${meta.computedAt ? ` · ${esc(new Date(meta.computedAt).toLocaleString("ko-KR"))} 계산` : ""}</div>
+</div>`;
+  }
+
+  const errorHtml = (msg) => `<div class="nwatt"><div class="error">${esc(msg)}</div></div>`;
+
+  const api = { CSS, PANEL_CSS, html, errorHtml, esc, dayText, bankText, restText, leaveText, headText };
+  root.NWRender = api;
+  if (typeof module !== "undefined" && module.exports) module.exports = api;
+})(typeof globalThis !== "undefined" ? globalThis : this);

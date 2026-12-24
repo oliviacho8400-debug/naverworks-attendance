@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>북마크 버전 테스트</title>
+<style>body{font:14px system-ui,"Malgun Gothic",sans-serif;margin:24px}.ok{color:#15803d}.fail{color:#b91c1c}</style>
+</head>
+<body>
+<h1 id="summary">테스트 실행 중…</h1>
+<div id="list"></div>
+<p>build.ps1 이 만든 tests/generated/bm-test.js 의 자체 완결 북마크와 로더 북마크(이 PC 의 dist/nwatt.js)를 실제로 실행한다. 네트워크는 fixture 를 돌려주는 가짜 fetch,
+"오늘"은 2026-12-24 로 고정. 먼저 <code>bookmarklet\build.ps1</code> 을 실행해야 함.</p>
+<script src="fixtures/commute-dec.js"></script>
+<script src="fixtures/absence-2026.js"></script>
+<script src="generated/bm-test.js"></script>
+<script src="bookmarklet-test-page.js"></script>
+</body>
+</html>

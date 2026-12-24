@@ -1,0 +1,26 @@
+{
+  "manifest_version": 3,
+  "name": "네이버 웍스 근무시간 계산기",
+  "version": "0.2.0",
+  "description": "네이버 웍스 출퇴근 기록으로 이번 달 표준 대비 내 근무시간과 오늘 퇴근 시각을 보여 줍니다. 데이터는 외부로 보내지 않습니다.",
+  "permissions": ["storage"],
+  "background": { "service_worker": "src/background.js" },
+  "action": { "default_popup": "popup/popup.html", "default_title": "근무시간" },
+  "options_ui": { "page": "options/options.html", "open_in_tab": true },
+  "content_scripts": [
+    {
+      "matches": ["https://workplace.worksmobile.com/*"],
+      "js": [
+        "src/holidays.js",
+        "src/calc.js",
+        "src/settings.js",
+        "src/adapters/index.js",
+        "src/adapters/mock.js",
+        "src/adapters/naverworks.js",
+        "src/render.js",
+        "src/content.js"
+      ],
+      "run_at": "document_idle"
+    }
+  ]
+}
