@@ -11,6 +11,7 @@ require("./calc.test.js");
 require("./naverworks.test.js");
 require("./render.test.js");
 require("./early.test.js");
+require("./month.test.js");
 
 globalThis.T.run().then((results) => {
   for (const r of results) console.log(`${r.ok ? "✔" : "✘"} ${r.name}${r.ok ? "" : `\n    ${r.error}`}`);

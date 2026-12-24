@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.24-1124"};
+const NS = {NWATT_BM_VERSION:"2026.12.24-1128"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";
@@ -112,7 +112,7 @@ if (typeof module !== "undefined" && module.exports) module.exports = api;
 "use strict";
 
 const DAY = 480; // 하루 8시간 원칙
-const CAP = 600; // 10시간 넘으면 🎁 휴가 발생
+const COMP_THRESHOLD = 600; // 월 누적 초과분이 10시간을 넘으면 넘은 만큼 보상휴가
 const LUNCH_START = 720; // 12:00
 const LUNCH_END = 780; // 13:00
 const CREDIT = { 연차: 480, 재택: 480, 반차: 240, 오전반차: 240, 오후반차: 240, 반반차: 120, 오전반반차: 120, 오후반반차: 120 };
@@ -160,7 +160,7 @@ earlyApplied = true;
 }
 if (r.leave && r.leave.startsWith("오후")) worked = Math.min(worked, DAY - credit);
 const day = isFullDay(r) ? credit : worked + credit;
-return { worked, credit, day, over: day - DAY, bonus: day > CAP, earlyApplied };
+return { worked, credit, day, over: day - DAY, earlyApplied };
 }
 
 function earlyExpected(r, early) {
@@ -279,7 +279,8 @@ state: diff < 0 ? "short" : "over",
 pastStandard, pastTotal, bank,
 left, remaining, perDay, plannedCredit, earlySkipped,
 leaveAfter, // true 면 "leaveAtText 이후 퇴근하면 돼요" (조기퇴근일)
-bonusDays: rows.filter((x) => x.status === "done" && x.bonus).length,
+isPast: today > end, // 지난 달: 모든 날이 지났으므로 bank 가 그 달 최종 결과
+compLeave: Math.max(0, bank - COMP_THRESHOLD), // 보상휴가 = max(0, 지금까지 초과분 - 10시간). 지난 달이면 그 달 최종 초과분 기준
 rows,
 need,
 leaveAt,
@@ -288,10 +289,20 @@ remoteToday,
 };
 }
 
+function recentMonths(today, n = 12) {
+let [y, m] = today.split("-").map(Number);
+const out = [];
+for (let i = 0; i < n; i++) {
+out.push({ year: y, month: m });
+if (--m === 0) { m = 12; y--; }
+}
+return out;
+}
+
 const api = {
-DAY, CAP, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
+DAY, COMP_THRESHOLD, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
 toMin, hm, dur, clock, lunchOverlap, workedMinutes, dayCredit,
-monthRange, workdaysInMonth, leaveTime, computeMonth, earlyExpected,
+monthRange, workdaysInMonth, leaveTime, computeMonth, earlyExpected, recentMonths,
 };
 root.NWCalc = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
@@ -605,6 +616,11 @@ const CSS = `
 .nwatt .me.short{background:#60a5fa}.nwatt .me.over{background:#ef4444}
 .nwatt .big{font-size:18px;font-weight:600;margin:8px 0 2px}
 .nwatt .rest{margin:0 0 10px;color:#404040}
+.nwatt .comp{margin:0 0 8px;font-weight:600;color:#b45309}
+.nwatt .mnav{margin-left:6px;font-size:12px;font-weight:400}
+.nwatt .mnav button{border:1px solid #e5e5e5;background:#fff;border-radius:5px;padding:0 6px;cursor:pointer;font:inherit;line-height:20px}
+.nwatt .mnav button:disabled{opacity:.35;cursor:default}
+.nwatt .mnav select{margin:0 3px;font:inherit;border:1px solid #e5e5e5;border-radius:5px;padding:1px 2px;background:#fff}
 .nwatt .nw{white-space:nowrap}
 .nwatt .rest .small{color:#737373;font-size:12px;margin-top:1px}
 .nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}.nwatt .big.even{color:#16a34a}
@@ -639,12 +655,27 @@ font:13px system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-s
 .collapsed .body,.collapsed .act{display:none}
 `;
 
-function dayText(over, bonus) {
+function dayText(over) {
 const t = over > 0 ? `+${dur(over)}` : over < 0 ? `-${dur(over)}` : "0분";
-return bonus ? `${t} · 휴가` : t;
+return t;
 }
 const bankText = (bank) =>
 bank > 0 ? `🔥 지금까지 ${dur(bank)} 초과했어요` : bank < 0 ? `😢 지금까지 ${dur(bank)} 부족해요` : "✅ 지금까지 딱 맞아요";
+function summaryText(s) {
+if (!s.isPast) return bankText(s.bank);
+const b = s.bank;
+return b > 0 ? `🔥 ${s.month}월 최종 ${dur(b)} 초과했어요` : b < 0 ? `😢 ${s.month}월 최종 ${dur(b)} 부족했어요` : `✅ ${s.month}월 최종 딱 맞아요`;
+}
+const compText = (s) => (s.compLeave > 0 ? `🌴 보상휴가 ${dur(s.compLeave)}이 추가될 거에요!` : "");
+function monthNavHtml(nav) {
+if (!nav || !nav.options || !nav.options.length) return "";
+const key = (o) => `${o.year}-${String(o.month).padStart(2, "0")}`;
+const i = nav.options.findIndex((o) => key(o) === nav.value);
+const opts = nav.options.map((o) => `<option value="${key(o)}"${key(o) === nav.value ? " selected" : ""}>${o.year}년 ${o.month}월</option>`).join("");
+return ` <span class="mnav nw"><button data-act="prev" title="이전 달"${i >= nav.options.length - 1 ? " disabled" : ""}>◀</button>` +
+`<select data-act="month" title="달 선택">${opts}</select>` +
+`<button data-act="next" title="다음 달"${i <= 0 ? " disabled" : ""}>▶</button></span>`;
+}
 function restText(s) {
 if (s.remaining <= 0) return s.diff > 0 ? `🎉 이번 달 다 채웠어요 (${dur(s.diff)} 초과)` : "🎉 이번 달 다 채웠어요";
 return `이번 달 ${dur(s.remaining)} 더 일하면 돼요`;
@@ -664,7 +695,7 @@ if (!result) return "⏱ 근무시간 계산 중…";
 if (result.error) return "⏱ 근무시간 (오류)";
 const s = result.summary;
 const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && s.need > 0 ? ` · 🏃 ${s.leaveAtText}${s.leaveAfter ? " 이후" : ""} 퇴근` : "";
-return `⏱ ${bankText(s.bank)}${tail}`;
+return `⏱ ${summaryText(s)}${s.isPast ? "" : tail}`;
 }
 
 function row(x, s) {
@@ -681,7 +712,7 @@ const cls = x.over < 0 ? "short" : x.over > 0 ? "over" : "zero";
 const time = x.remote ? `${x.in} ~ ${x.out}`
 : x.leave === "연차" ? "-"
 : x.noOut ? `${esc(x.in)} ~ (퇴근 누락)` : `${esc(x.in)} ~ ${esc(x.out)}`;
-return `<tr>${d}<td>${time}</td>${leave}<td class="w">${dur(x.day)}</td><td class="r ${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
+return `<tr>${d}<td>${time}</td>${leave}<td class="w">${dur(x.day)}</td><td class="r ${cls}">${dayText(x.over)}</td></tr>`;
 }
 
 function barGeometry(s) {
@@ -694,25 +725,25 @@ return { stdPct: pct(s.standard), mePct: pct(s.total), state: over ? "over" : "s
 /** @param s computeMonth 결과, @param meta {isMock, adapterName, computedAt} */
 function html(s, meta = {}) {
 const g = barGeometry(s);
-const lt = leaveText(s);
+const lt = s.isPast ? null : leaveText(s);
 const leave = lt ? `<div class="leave">${lt}</div>` : "";
 return `<div class="nwatt">
 ${meta.isMock ? `<div class="banner">⚠️ 샘플 데이터예요. 설정에서 데이터 소스를 "네이버 웍스"로 바꾸면 실제 기록을 씁니다.</div>` : ""}
-<h3>${s.month}월 근무시간 <span class="sub">${s.start} ~ ${s.end} · 근무일 ${s.workdayCount}일</span></h3>
+<h3><span class="nw">${s.month}월 근무시간</span>${monthNavHtml(meta.monthNav)} <span class="sub">${s.start} ~ ${s.end} · 근무일 ${s.workdayCount}일</span></h3>
 <div class="cmp"><span>표준 근무시간</span><div class="bar"><div class="fill std" style="width:${g.stdPct}%"></div></div><b>${dur(s.standard)}</b></div>
 <div class="cmp"><span>내 근무시간</span><div class="bar"><div class="fill me ${g.state}" style="width:${g.mePct}%"></div>${g.markPct != null ? `<div class="mark" style="left:${g.markPct}%" title="표준 근무시간"></div>` : ""}</div><b>${dur(s.total)}</b></div>
-<div class="big ${s.bank < 0 ? "short" : s.bank > 0 ? "over" : "even"}">${bankText(s.bank)}</div>
-<div class="rest"><span class="nw">${restText(s)}</span>${restDetail(s) ? `<div class="small nw">${restDetail(s)}</div>` : ""}</div>
+<div class="big ${s.bank < 0 ? "short" : s.bank > 0 ? "over" : "even"}">${summaryText(s)}</div>
+${compText(s) ? `<div class="comp">${compText(s)}</div>` : ""}
+${s.isPast ? "" : `<div class="rest"><span class="nw">${restText(s)}</span>${restDetail(s) ? `<div class="small nw">${restDetail(s)}</div>` : ""}</div>`}
 ${leave}
-${s.bonusDays ? `<div class="rest">이번 달 10시간 넘긴 날 ${s.bonusDays}일 · 휴가 생김</div>` : ""}
 <table><colgroup><col class="c-d"><col class="c-t"><col class="c-l"><col class="c-w"><col class="c-r"></colgroup>${s.rows.map((x) => row(x, s)).join("")}</table>
 <div class="foot">${esc(meta.adapterName || "")}${meta.computedAt ? ` · ${esc(new Date(meta.computedAt).toLocaleString("ko-KR"))} 계산` : ""}</div>
 </div>`;
 }
 
-const errorHtml = (msg) => `<div class="nwatt"><div class="error">${esc(msg)}</div></div>`;
+const errorHtml = (msg, nav) => `<div class="nwatt">${nav ? `<h3>${monthNavHtml(nav).trim()}</h3>` : ""}<div class="error">${esc(msg)}</div></div>`;
 
-const api = { CSS, PANEL_CSS, html, errorHtml, esc, barGeometry, dayText, bankText, restText, restDetail, leaveText, headText };
+const api = { CSS, PANEL_CSS, html, errorHtml, esc, barGeometry, summaryText, compText, monthNavHtml, dayText, bankText, restText, restDetail, leaveText, headText };
 root.NWRender = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
@@ -734,6 +765,7 @@ if (existing) { existing.remove(); return; } // 다시 누르면 닫기
 
 let settings = { collapsed: false };
 let last = null;
+let sel = null; // 보고 있는 달 {year, month}. null 이면 이번 달 (저장하지 않음: 열 때마다 이번 달)
 const host = document.createElement("div");
 host.id = HOST_ID;
 const shadow = host.attachShadow({ mode: "open" });
@@ -744,9 +776,10 @@ settings = await NWSettings.get();
 const adapter = NWAdapters.get("naverworks");
 const now = new Date();
 const today = NWSettings.todayISO(now);
-const year = now.getFullYear(), month = now.getMonth() + 1;
+const year = sel ? sel.year : now.getFullYear(), month = sel ? sel.month : now.getMonth() + 1;
 const holidays = NWSettings.holidayDates(settings);
 const meta = { adapterName: `네이버 웍스 출퇴근 현황 · 북마크 버전 ${root.NWATT_BM_VERSION || ""}`.trim(), isMock: false, computedAt: Date.now() };
+meta.monthNav = { options: NWCalc.recentMonths(today), value: `${year}-${String(month).padStart(2, "0")}` };
 try {
 const records = await adapter.fetchMonthRecords(year, month, { today, holidays });
 const workdays = records.some((r) => typeof r.workday === "boolean") ? records.filter((r) => r.workday).map((r) => r.date) : undefined;
@@ -758,7 +791,7 @@ last = { error: String((err && err.message) || err), meta };
 
 function render() {
 const collapsed = !!settings.collapsed;
-const body = !last ? "" : last.error ? NWRender.errorHtml(last.error) : NWRender.html(last.summary, last.meta);
+const body = !last ? "" : last.error ? NWRender.errorHtml(last.error, last.meta && last.meta.monthNav) : NWRender.html(last.summary, last.meta);
 shadow.innerHTML = `<style>${NWRender.PANEL_CSS}${NWRender.CSS}</style>
 <div class="panel ${collapsed ? "collapsed" : ""}">
 <div class="head" data-act="toggle">
@@ -770,6 +803,7 @@ shadow.innerHTML = `<style>${NWRender.PANEL_CSS}${NWRender.CSS}</style>
 <div class="body">${body}</div>
 </div>`;
 shadow.querySelector(".panel").addEventListener("click", onClick);
+shadow.querySelector(".panel").addEventListener("change", (e) => { if (e.target.dataset && e.target.dataset.act === "month") showMonth(e.target.value); });
 }
 
 async function onClick(e) {
@@ -781,6 +815,11 @@ if (act === "toggle") {
 settings.collapsed = !settings.collapsed;
 await NWSettings.set({ collapsed: settings.collapsed });
 render();
+} else if (act === "prev" || act === "next") {
+const opts = NWCalc.recentMonths(NWSettings.todayISO(new Date())).map((o) => `${o.year}-${String(o.month).padStart(2, "0")}`);
+const cur = last && last.meta && last.meta.monthNav ? last.meta.monthNav.value : opts[0];
+const i = Math.min(opts.length - 1, Math.max(0, opts.indexOf(cur) + (act === "prev" ? 1 : -1)));
+await showMonth(opts[i]);
 } else if (act === "close") {
 host.remove();
 } else if (act === "refresh") {
@@ -789,6 +828,15 @@ render();
 await compute();
 render();
 }
+}
+
+async function showMonth(ym) {
+const now = NWSettings.todayISO(new Date()).slice(0, 7);
+sel = !ym || ym === now ? null : { year: +ym.slice(0, 4), month: +ym.slice(5, 7) };
+last = null;
+render();
+await compute();
+render();
 }
 
 NWSettings.get().then((s) => { settings = s; render(); return compute(); }).then(render);

@@ -19,6 +19,11 @@
 .nwatt .me.short{background:#60a5fa}.nwatt .me.over{background:#ef4444}
 .nwatt .big{font-size:18px;font-weight:600;margin:8px 0 2px}
 .nwatt .rest{margin:0 0 10px;color:#404040}
+.nwatt .comp{margin:0 0 8px;font-weight:600;color:#b45309}
+.nwatt .mnav{margin-left:6px;font-size:12px;font-weight:400}
+.nwatt .mnav button{border:1px solid #e5e5e5;background:#fff;border-radius:5px;padding:0 6px;cursor:pointer;font:inherit;line-height:20px}
+.nwatt .mnav button:disabled{opacity:.35;cursor:default}
+.nwatt .mnav select{margin:0 3px;font:inherit;border:1px solid #e5e5e5;border-radius:5px;padding:1px 2px;background:#fff}
 .nwatt .nw{white-space:nowrap}
 .nwatt .rest .small{color:#737373;font-size:12px;margin-top:1px}
 .nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}.nwatt .big.even{color:#16a34a}
@@ -56,14 +61,32 @@
 `;
 
   // ---- 문구 (이모지는 요약 줄에만) ----
-  // 일별 표 결과 칸: 시간만 ("+20분" / "-30분" / "0분"), 10시간 넘은 날은 " · 휴가"
-  function dayText(over, bonus) {
+  // 일별 표 결과 칸: 시간만 ("+20분" / "-30분" / "0분")
+  function dayText(over) {
     const t = over > 0 ? `+${dur(over)}` : over < 0 ? `-${dur(over)}` : "0분";
-    return bonus ? `${t} · 휴가` : t;
+    return t;
   }
   // 지금까지(어제까지) 넘침/모자람
   const bankText = (bank) =>
     bank > 0 ? `🔥 지금까지 ${dur(bank)} 초과했어요` : bank < 0 ? `😢 지금까지 ${dur(bank)} 부족해요` : "✅ 지금까지 딱 맞아요";
+  // 요약 줄: 이번 달이면 "지금까지 …", 지난 달이면 "11월 최종 …"
+  function summaryText(s) {
+    if (!s.isPast) return bankText(s.bank);
+    const b = s.bank;
+    return b > 0 ? `🔥 ${s.month}월 최종 ${dur(b)} 초과했어요` : b < 0 ? `😢 ${s.month}월 최종 ${dur(b)} 부족했어요` : `✅ ${s.month}월 최종 딱 맞아요`;
+  }
+  // 보상휴가: 월 누적 초과분이 10시간을 넘은 만큼 (calc 의 compLeave). 0 이면 줄 숨김
+  const compText = (s) => (s.compLeave > 0 ? `🌴 보상휴가 ${dur(s.compLeave)}이 추가될 거에요!` : "");
+  // 월 선택 (패널에서만): nav = { options: [{year, month}], value: "YYYY-MM" }
+  function monthNavHtml(nav) {
+    if (!nav || !nav.options || !nav.options.length) return "";
+    const key = (o) => `${o.year}-${String(o.month).padStart(2, "0")}`;
+    const i = nav.options.findIndex((o) => key(o) === nav.value);
+    const opts = nav.options.map((o) => `<option value="${key(o)}"${key(o) === nav.value ? " selected" : ""}>${o.year}년 ${o.month}월</option>`).join("");
+    return ` <span class="mnav nw"><button data-act="prev" title="이전 달"${i >= nav.options.length - 1 ? " disabled" : ""}>◀</button>` +
+      `<select data-act="month" title="달 선택">${opts}</select>` +
+      `<button data-act="next" title="다음 달"${i <= 0 ? " disabled" : ""}>▶</button></span>`;
+  }
   // 이번 달 남은 시간
   function restText(s) {
     if (s.remaining <= 0) return s.diff > 0 ? `🎉 이번 달 다 채웠어요 (${dur(s.diff)} 초과)` : "🎉 이번 달 다 채웠어요";
@@ -87,7 +110,7 @@
     if (result.error) return "⏱ 근무시간 (오류)";
     const s = result.summary;
     const tail = s.remoteToday ? " · 🏠 18:00 퇴근" : s.leaveAtText && s.need > 0 ? ` · 🏃 ${s.leaveAtText}${s.leaveAfter ? " 이후" : ""} 퇴근` : "";
-    return `⏱ ${bankText(s.bank)}${tail}`;
+    return `⏱ ${summaryText(s)}${s.isPast ? "" : tail}`;
   }
 
   // 일별 표 (한 줄): 날짜 | 출퇴근 | 휴가 | 근무시간 | 결과
@@ -105,7 +128,7 @@
     const time = x.remote ? `${x.in} ~ ${x.out}`
       : x.leave === "연차" ? "-"
       : x.noOut ? `${esc(x.in)} ~ (퇴근 누락)` : `${esc(x.in)} ~ ${esc(x.out)}`;
-    return `<tr>${d}<td>${time}</td>${leave}<td class="w">${dur(x.day)}</td><td class="r ${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
+    return `<tr>${d}<td>${time}</td>${leave}<td class="w">${dur(x.day)}</td><td class="r ${cls}">${dayText(x.over)}</td></tr>`;
   }
 
   // 비교 막대: 두 막대 모두 max(표준, 내 시간)을 100% 로 잡는다.
@@ -121,25 +144,26 @@
   /** @param s computeMonth 결과, @param meta {isMock, adapterName, computedAt} */
   function html(s, meta = {}) {
     const g = barGeometry(s);
-    const lt = leaveText(s);
+    const lt = s.isPast ? null : leaveText(s);
     const leave = lt ? `<div class="leave">${lt}</div>` : "";
     return `<div class="nwatt">
 ${meta.isMock ? `<div class="banner">⚠️ 샘플 데이터예요. 설정에서 데이터 소스를 "네이버 웍스"로 바꾸면 실제 기록을 씁니다.</div>` : ""}
-<h3>${s.month}월 근무시간 <span class="sub">${s.start} ~ ${s.end} · 근무일 ${s.workdayCount}일</span></h3>
+<h3><span class="nw">${s.month}월 근무시간</span>${monthNavHtml(meta.monthNav)} <span class="sub">${s.start} ~ ${s.end} · 근무일 ${s.workdayCount}일</span></h3>
 <div class="cmp"><span>표준 근무시간</span><div class="bar"><div class="fill std" style="width:${g.stdPct}%"></div></div><b>${dur(s.standard)}</b></div>
 <div class="cmp"><span>내 근무시간</span><div class="bar"><div class="fill me ${g.state}" style="width:${g.mePct}%"></div>${g.markPct != null ? `<div class="mark" style="left:${g.markPct}%" title="표준 근무시간"></div>` : ""}</div><b>${dur(s.total)}</b></div>
-<div class="big ${s.bank < 0 ? "short" : s.bank > 0 ? "over" : "even"}">${bankText(s.bank)}</div>
-<div class="rest"><span class="nw">${restText(s)}</span>${restDetail(s) ? `<div class="small nw">${restDetail(s)}</div>` : ""}</div>
+<div class="big ${s.bank < 0 ? "short" : s.bank > 0 ? "over" : "even"}">${summaryText(s)}</div>
+${compText(s) ? `<div class="comp">${compText(s)}</div>` : ""}
+${s.isPast ? "" : `<div class="rest"><span class="nw">${restText(s)}</span>${restDetail(s) ? `<div class="small nw">${restDetail(s)}</div>` : ""}</div>`}
 ${leave}
-${s.bonusDays ? `<div class="rest">이번 달 10시간 넘긴 날 ${s.bonusDays}일 · 휴가 생김</div>` : ""}
 <table><colgroup><col class="c-d"><col class="c-t"><col class="c-l"><col class="c-w"><col class="c-r"></colgroup>${s.rows.map((x) => row(x, s)).join("")}</table>
 <div class="foot">${esc(meta.adapterName || "")}${meta.computedAt ? ` · ${esc(new Date(meta.computedAt).toLocaleString("ko-KR"))} 계산` : ""}</div>
 </div>`;
   }
 
-  const errorHtml = (msg) => `<div class="nwatt"><div class="error">${esc(msg)}</div></div>`;
+  // 오류 화면. nav 를 주면 월 선택도 같이 보여 줘서 다른 달로 돌아갈 수 있게 한다
+  const errorHtml = (msg, nav) => `<div class="nwatt">${nav ? `<h3>${monthNavHtml(nav).trim()}</h3>` : ""}<div class="error">${esc(msg)}</div></div>`;
 
-  const api = { CSS, PANEL_CSS, html, errorHtml, esc, barGeometry, dayText, bankText, restText, restDetail, leaveText, headText };
+  const api = { CSS, PANEL_CSS, html, errorHtml, esc, barGeometry, summaryText, compText, monthNavHtml, dayText, bankText, restText, restDetail, leaveText, headText };
   root.NWRender = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

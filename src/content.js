@@ -8,22 +8,25 @@
   let settings = null;
   let last = null; // { summary?, error?, meta }
   let host = null, shadow = null;
+  let sel = null; // 보고 있는 달 {year, month}. null 이면 이번 달 (저장하지 않음: 열 때마다 이번 달)
 
   async function compute() {
     settings = await NWSettings.get();
     const adapter = NWAdapters.get(settings.adapter);
     const now = new Date();
     const today = NWSettings.todayISO(now);
-    const year = now.getFullYear(), month = now.getMonth() + 1;
+    const year = sel ? sel.year : now.getFullYear(), month = sel ? sel.month : now.getMonth() + 1;
     const holidays = NWSettings.holidayDates(settings);
     const meta = { adapterId: adapter.id, adapterName: adapter.name, isMock: adapter.isMock, computedAt: Date.now(), pageMatched: adapter.matchesPage(location) };
+    const months = NWCalc.recentMonths(today);
+    meta.monthNav = { options: months, value: `${year}-${String(month).padStart(2, "0")}` };
     try {
       const records = await adapter.fetchMonthRecords(year, month, { today, holidays });
       // 어댑터가 날짜별 근무일 여부(workday)를 주면 그걸 근무일로 사용 (공휴일 목록보다 우선)
       const workdays = records.some((r) => typeof r.workday === "boolean") ? records.filter((r) => r.workday).map((r) => r.date) : undefined;
       const summary = NWCalc.computeMonth({ year, month, today, holidays, workdays, records });
       last = { summary, meta };
-      chrome.storage.local.set({ lastResult: last }); // 팝업용 캐시 (로컬에만)
+      if (!sel) chrome.storage.local.set({ lastResult: last }); // 팝업용 캐시 (이번 달만, 로컬에만)
     } catch (err) {
       last = { error: String((err && err.message) || err), meta };
     }
@@ -38,7 +41,7 @@
       document.documentElement.appendChild(host);
     }
     const collapsed = !!settings.collapsed;
-    const body = !last ? "" : last.error ? NWRender.errorHtml(last.error) : NWRender.html(last.summary, last.meta);
+    const body = !last ? "" : last.error ? NWRender.errorHtml(last.error, last.meta && last.meta.monthNav) : NWRender.html(last.summary, last.meta);
     shadow.innerHTML = `<style>${NWRender.PANEL_CSS}${NWRender.CSS}</style>
 <div class="panel ${collapsed ? "collapsed" : ""}">
   <div class="head" data-act="toggle">
@@ -52,6 +55,7 @@
   <div class="body">${body}</div>
 </div>`;
     shadow.querySelector(".panel").addEventListener("click", onClick);
+    shadow.querySelector(".panel").addEventListener("change", onChange);
   }
 
   async function onClick(e) {
@@ -63,12 +67,33 @@
       settings.collapsed = !settings.collapsed;
       await NWSettings.set({ collapsed: settings.collapsed });
       render();
+    } else if (act === "prev" || act === "next") {
+      await moveMonth(act === "prev" ? 1 : -1);
     } else if (act === "refresh") {
       await compute();
       render();
     } else if (act === "options") {
       chrome.runtime.sendMessage({ type: "nwatt:openOptions" });
     }
+  }
+
+  // 월 이동: step 1 = 이전 달, -1 = 다음 달 (목록은 이번 달부터 과거 순, 미래 달 없음)
+  async function showMonth(ym) {
+    const now = NWSettings.todayISO(new Date()).slice(0, 7);
+    sel = !ym || ym === now ? null : { year: +ym.slice(0, 4), month: +ym.slice(5, 7) };
+    last = null;
+    render();
+    await compute();
+    render();
+  }
+  async function moveMonth(step) {
+    const opts = NWCalc.recentMonths(NWSettings.todayISO(new Date())).map((o) => `${o.year}-${String(o.month).padStart(2, "0")}`);
+    const cur = last && last.meta && last.meta.monthNav ? last.meta.monthNav.value : opts[0];
+    const i = Math.min(opts.length - 1, Math.max(0, opts.indexOf(cur) + step));
+    await showMonth(opts[i]);
+  }
+  function onChange(e) {
+    if (e.target.dataset && e.target.dataset.act === "month") showMonth(e.target.value);
   }
 
   // 팝업 요청에 응답

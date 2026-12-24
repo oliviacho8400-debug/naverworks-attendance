@@ -45,10 +45,6 @@
     eq(day({ in: "09:00", out: "15:00", leave: "오후부재", leaveMinutes: 180 }).day, 480);
   });
 
-  test("하루 10시간 넘으면 🎁 휴가 발생", () => {
-    eq(day({ in: "08:00", out: "19:30" }).bonus, true);
-    eq(day({ in: "08:00", out: "19:00" }).bonus, false, "딱 10시간은 아님");
-  });
 
   test("표준 = 그 달 평일(주말·공휴일 제외) × 8시간", () => {
     const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-01", holidays: DEC_HOL, records: [] });

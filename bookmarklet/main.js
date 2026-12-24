@@ -17,6 +17,7 @@
 
   let settings = { collapsed: false };
   let last = null;
+  let sel = null; // 보고 있는 달 {year, month}. null 이면 이번 달 (저장하지 않음: 열 때마다 이번 달)
   const host = document.createElement("div");
   host.id = HOST_ID;
   const shadow = host.attachShadow({ mode: "open" });
@@ -27,9 +28,10 @@
     const adapter = NWAdapters.get("naverworks");
     const now = new Date();
     const today = NWSettings.todayISO(now);
-    const year = now.getFullYear(), month = now.getMonth() + 1;
+    const year = sel ? sel.year : now.getFullYear(), month = sel ? sel.month : now.getMonth() + 1;
     const holidays = NWSettings.holidayDates(settings);
     const meta = { adapterName: `네이버 웍스 출퇴근 현황 · 북마크 버전 ${root.NWATT_BM_VERSION || ""}`.trim(), isMock: false, computedAt: Date.now() };
+    meta.monthNav = { options: NWCalc.recentMonths(today), value: `${year}-${String(month).padStart(2, "0")}` };
     try {
       const records = await adapter.fetchMonthRecords(year, month, { today, holidays });
       const workdays = records.some((r) => typeof r.workday === "boolean") ? records.filter((r) => r.workday).map((r) => r.date) : undefined;
@@ -41,7 +43,7 @@
 
   function render() {
     const collapsed = !!settings.collapsed;
-    const body = !last ? "" : last.error ? NWRender.errorHtml(last.error) : NWRender.html(last.summary, last.meta);
+    const body = !last ? "" : last.error ? NWRender.errorHtml(last.error, last.meta && last.meta.monthNav) : NWRender.html(last.summary, last.meta);
     shadow.innerHTML = `<style>${NWRender.PANEL_CSS}${NWRender.CSS}</style>
 <div class="panel ${collapsed ? "collapsed" : ""}">
   <div class="head" data-act="toggle">
@@ -53,6 +55,7 @@
   <div class="body">${body}</div>
 </div>`;
     shadow.querySelector(".panel").addEventListener("click", onClick);
+    shadow.querySelector(".panel").addEventListener("change", (e) => { if (e.target.dataset && e.target.dataset.act === "month") showMonth(e.target.value); });
   }
 
   async function onClick(e) {
@@ -64,6 +67,12 @@
       settings.collapsed = !settings.collapsed;
       await NWSettings.set({ collapsed: settings.collapsed });
       render();
+    } else if (act === "prev" || act === "next") {
+      // 목록은 이번 달부터 과거 순: 이전 달 = +1, 다음 달 = -1 (미래 달 없음)
+      const opts = NWCalc.recentMonths(NWSettings.todayISO(new Date())).map((o) => `${o.year}-${String(o.month).padStart(2, "0")}`);
+      const cur = last && last.meta && last.meta.monthNav ? last.meta.monthNav.value : opts[0];
+      const i = Math.min(opts.length - 1, Math.max(0, opts.indexOf(cur) + (act === "prev" ? 1 : -1)));
+      await showMonth(opts[i]);
     } else if (act === "close") {
       host.remove();
     } else if (act === "refresh") {
@@ -72,6 +81,15 @@
       await compute();
       render();
     }
+  }
+
+  async function showMonth(ym) {
+    const now = NWSettings.todayISO(new Date()).slice(0, 7);
+    sel = !ym || ym === now ? null : { year: +ym.slice(0, 4), month: +ym.slice(5, 7) };
+    last = null;
+    render();
+    await compute();
+    render();
   }
 
   NWSettings.get().then((s) => { settings = s; render(); return compute(); }).then(render);

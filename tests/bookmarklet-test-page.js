@@ -55,7 +55,7 @@
     body.scrollTop = 200;
     check("휠/터치 스크롤은 동작 (내용이 길면 scrollTop 이동)", body.scrollHeight <= body.clientHeight || body.scrollTop > 0, body.scrollHeight + "/" + body.clientHeight);
     body.scrollTop = 0;
-    check("결과 칸은 시간만: +20분 / -30분 / 0분 / 휴가", text.includes("+20분") && text.includes("-30분") && text.includes("0분") && text.includes("+2시간 30분 · 휴가"));
+    check("결과 칸은 시간만: +20분 / -30분 / 0분 / +2시간 30분", text.includes("+20분") && text.includes("-30분") && text.includes("0분") && text.includes("+2시간 30분") && !text.includes("· 휴가"));
     check("옛 표현 없음 (넘쳤어요, 모자라요, 0시간)", !/(^|[^0-9])[+-]?0시간|적립|넘쳤어요|모자라요/.test(text));
     check("진단 버튼 없음", !text.includes("진단") && !host.shadowRoot.querySelector('[data-act="diag"]'));
     check("오른쪽 세로 사이드 패널", (() => { const r = host.shadowRoot.querySelector(".panel").getBoundingClientRect(); return r.top === 0 && Math.round(r.right) === innerWidth && Math.round(r.height) === innerHeight && Math.round(r.width) === 520; })());
@@ -64,12 +64,36 @@
     check("부재 일정 호출에 JWT 헤더", abs && abs.headers.Authorization === JWT && abs.headers["jwt-value-path"] === "URL||/{t}/{c}/{e}/||-5" && abs.query.isAnnualOnly === "false");
     check("페이지 전역을 더럽히지 않음", typeof window.NWCalc === "undefined" && typeof window.NWNaverWorks === "undefined");
     check("설정은 localStorage nwatt.bm 에 저장", localStorage.getItem("nwatt.bm") !== null);
+
+    // 월 선택: ◀ 로 11월 → 출퇴근 API 11/1~11/30, 부재 API year=2026, "11월 최종", 남은 시간 숨김
+    const sr = () => host.shadowRoot;
+    check("월 선택: 이번 달이면 ▶ 비활성", sr().querySelector('[data-act="next"]').disabled && !sr().querySelector('[data-act="prev"]').disabled);
+    const before = calls.length;
+    sr().querySelector('[data-act="prev"]').click();
+    await wait(800);
+    const novCalls = calls.slice(before);
+    check("◀: 11월 출퇴근 API (20261101~20261130)", novCalls.some((c) => c.path === "/my-space/commute-status/list" && c.query.fromDate === "20261101" && c.query.toDate === "20261130"), JSON.stringify(novCalls.map((c) => c.query)));
+    check("◀: 부재 일정 API year=2026", novCalls.some((c) => c.path.endsWith("/my-absence/history") && c.query.year === "2026"));
+    const nt = sr().textContent;
+    check("◀: 11월 화면 (최종 문구, 남은 시간·퇴근 안내 숨김)", nt.includes("11월 근무시간") && nt.includes("11월 최종") && !nt.includes("더 일하면 돼요") && !nt.includes("하루 평균"), nt.slice(0, 200));
+    check("◀: 제목줄도 11월 최종", sr().querySelector(".head .title").textContent.includes("11월 최종"));
+    check("◀: 선택값 2026-11, ▶ 활성", sr().querySelector('select[data-act="month"]').value === "2026-11" && !sr().querySelector('[data-act="next"]').disabled);
+    const s = sr().querySelector('select[data-act="month"]');
+    s.value = "2026-12";
+    s.dispatchEvent(new Event("change", { bubbles: true }));
+    await wait(800);
+    check("목록에서 12월 선택 → 지금까지 문구로 복귀", sr().textContent.includes("🔥 지금까지 1시간 50분 초과했어요"));
+    sr().querySelector('[data-act="prev"]').click();
+    await wait(800);
+    check("선택한 달은 저장 안 함", !/2026-11|"sel"|month/.test(localStorage.getItem("nwatt.bm") || ""), localStorage.getItem("nwatt.bm"));
+    check("보상휴가 줄은 초과 10시간 이하면 숨김", !sr().textContent.includes("보상휴가"));
     run();
     await wait(200);
     check("다시 누르면 닫힘", !document.getElementById("nwatt-bm-host"));
     run();
     await wait(800);
     check("또 누르면 다시 열림", !!document.getElementById("nwatt-bm-host"));
+    check("다시 열면 이번 달(12월)부터", document.getElementById("nwatt-bm-host").shadowRoot.querySelector('select[data-act="month"]').value === "2026-12");
     run();
     await wait(200);
 

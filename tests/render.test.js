@@ -16,7 +16,7 @@
     eq(R.dayText(20, false), "+20분");
     eq(R.dayText(-30, false), "-30분");
     eq(R.dayText(0, false), "0분");
-    eq(R.dayText(130, true), "+2시간 10분 · 휴가");
+    eq(R.dayText(150), "+2시간 30분", "하루 10시간 넘어도 표시는 시간만");
   });
 
   test("요약 문구", () => {
@@ -48,7 +48,7 @@
     const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-10", holidays: DEC_HOL,
       records: [{ date: "2026-12-04", in: "07:00", out: "21:00", leave: "재택" }, { date: "2026-12-11", leave: "재택" }] });
     const r = s.rows.find((x) => x.date === "2026-12-04");
-    eq([r.in, r.out, r.remote, r.day, r.over, r.bonus], ["09:00", "18:00", true, 480, 0, false]);
+    eq([r.in, r.out, r.remote, r.day, r.over], ["09:00", "18:00", true, 480, 0]);
     const html = R.html(s);
     ok(html.includes("<td>09:00 ~ 18:00</td><td class=\"l\">재택</td><td class=\"w\">8시간</td>"), "재택 행: 09:00 ~ 18:00 | 재택 | 8시간");
     const f = s.rows.find((x) => x.date === "2026-12-11");
@@ -81,7 +81,8 @@
     const table = R.html(s).split("<table>")[1];
     ok(table.includes('class="r over">+20분<'), "넘친 날 +20분 빨강");
     ok(table.includes('class="r short">-1시간<'), "모자란 날 -1시간 파랑");
-    ok(table.includes('class="r over">+2시간 30분 · 휴가<'), "10시간 넘은 날");
+    ok(table.includes('class="r over">+2시간 30분<'), "10시간 넘은 날도 시간만");
+    ok(!table.includes("휴가"), "· 휴가 표시 없음");
     ok(table.includes('class="r zero">0분<'), "딱 맞은 날 0분 회색");
     ok(!/[🔥😢✅🎁]|넘쳤어요|모자라요|딱 맞아요|(^|[^0-9])0시간|[^0-9]00분/u.test(table), "표 안에 이모지·문구·0시간 표기 없음");
   });

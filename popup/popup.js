@@ -16,7 +16,7 @@
     } else if (result.error) {
       $("out").innerHTML = NWRender.errorHtml(result.error);
     } else {
-      $("out").innerHTML = NWRender.html(result.summary, result.meta);
+      $("out").innerHTML = NWRender.html(result.summary, { ...result.meta, monthNav: null });
     }
   }
 

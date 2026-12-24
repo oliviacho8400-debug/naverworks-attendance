@@ -9,7 +9,7 @@
   "use strict";
 
   const DAY = 480; // 하루 8시간 원칙
-  const CAP = 600; // 10시간 넘으면 🎁 휴가 발생
+  const COMP_THRESHOLD = 600; // 월 누적 초과분이 10시간을 넘으면 넘은 만큼 보상휴가
   const LUNCH_START = 720; // 12:00
   const LUNCH_END = 780; // 13:00
   const CREDIT = { 연차: 480, 재택: 480, 반차: 240, 오전반차: 240, 오후반차: 240, 반반차: 120, 오전반반차: 120, 오후반반차: 120 };
@@ -64,7 +64,7 @@
     }
     if (r.leave && r.leave.startsWith("오후")) worked = Math.min(worked, DAY - credit);
     const day = isFullDay(r) ? credit : worked + credit;
-    return { worked, credit, day, over: day - DAY, bonus: day > CAP, earlyApplied };
+    return { worked, credit, day, over: day - DAY, earlyApplied };
   }
 
   // 조기퇴근일에 (아직 퇴근 전이거나 미래라서) 예상되는 인정 시간: creditedOut 까지 근무한 것으로 본다.
@@ -201,7 +201,8 @@
       pastStandard, pastTotal, bank,
       left, remaining, perDay, plannedCredit, earlySkipped,
       leaveAfter, // true 면 "leaveAtText 이후 퇴근하면 돼요" (조기퇴근일)
-      bonusDays: rows.filter((x) => x.status === "done" && x.bonus).length,
+      isPast: today > end, // 지난 달: 모든 날이 지났으므로 bank 가 그 달 최종 결과
+      compLeave: Math.max(0, bank - COMP_THRESHOLD), // 보상휴가 = max(0, 지금까지 초과분 - 10시간). 지난 달이면 그 달 최종 초과분 기준
       rows,
       need,
       leaveAt,
@@ -210,10 +211,21 @@
     };
   }
 
+  // 월 선택 목록: 이번 달(today 기준)부터 과거로 n 개월 [{year, month}] (미래 달 없음)
+  function recentMonths(today, n = 12) {
+    let [y, m] = today.split("-").map(Number);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      out.push({ year: y, month: m });
+      if (--m === 0) { m = 12; y--; }
+    }
+    return out;
+  }
+
   const api = {
-    DAY, CAP, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
+    DAY, COMP_THRESHOLD, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
     toMin, hm, dur, clock, lunchOverlap, workedMinutes, dayCredit,
-    monthRange, workdaysInMonth, leaveTime, computeMonth, earlyExpected,
+    monthRange, workdaysInMonth, leaveTime, computeMonth, earlyExpected, recentMonths,
   };
   root.NWCalc = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
