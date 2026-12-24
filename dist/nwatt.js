@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.24-1128"};
+const NS = {NWATT_BM_VERSION:"2026.12.24-1251"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";

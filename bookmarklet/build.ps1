@@ -67,7 +67,7 @@ New-Item -ItemType Directory -Force $dist | Out-Null
 $attr = $href.Replace("&", "&amp;").Replace('"', "&quot;").Replace("<", "&lt;").Replace(">", "&gt;")
 $mode = if ($Inline) { "자체 완결 북마크 (업데이트 시 다시 설치)" } else { "자동 업데이트 북마크" }
 $tpl = [System.IO.File]::ReadAllText((Join-Path $PSScriptRoot "install.template.html"), $utf8)
-$note = if ($Inline) { "새 버전을 받으면 북마크바의 기존 버튼을 지우고(오른쪽 클릭 → 삭제) 다시 끌어다 놓으세요." } else { "북마크는 한 번만 설치하면 돼요. 새 버전은 누를 때마다 자동으로 적용돼요." }
+$note = if ($Inline) { "이 버전은 새 버전이 나오면 북마크바의 기존 버튼을 지우고(오른쪽 클릭 → 삭제) 새 페이지에서 다시 끌어다 놓아야 해요." } else { "다시 설치할 필요 없어요. 북마크를 누를 때마다 자동으로 최신 버전이 열려요." }
 $html = $tpl.Replace("{{HREF}}", $attr).Replace("{{VERSION}}", "$version · $mode").Replace("{{UPDATE_NOTE}}", $note)
 [System.IO.File]::WriteAllText((Join-Path $dist "install.html"), $html, $utf8)
 
