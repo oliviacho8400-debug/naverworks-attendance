@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.24-1108"};
+const NS = {NWATT_BM_VERSION:"2026.12.24-1117"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";
@@ -548,7 +548,8 @@ const CSS = `
 .nwatt .banner{background:#fef3c7;color:#92400e;border-radius:6px;padding:6px 8px;margin-bottom:10px;font-size:12px}
 .nwatt .error{background:#fee2e2;color:#991b1b;border-radius:6px;padding:8px;font-size:12px}
 .nwatt .cmp{display:grid;grid-template-columns:86px 1fr auto;gap:6px 10px;align-items:center;margin-bottom:6px}
-.nwatt .bar{height:12px;border-radius:6px;background:#eee;overflow:hidden}
+.nwatt .bar{position:relative;height:12px;border-radius:6px;background:#eee}
+.nwatt .bar .mark{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-1px;background:#171717;border-radius:1px}
 .nwatt .fill{height:100%;border-radius:6px}
 .nwatt .std{background:#a3a3a3}
 .nwatt .me.short{background:#60a5fa}.nwatt .me.over{background:#ef4444}
@@ -556,7 +557,7 @@ const CSS = `
 .nwatt .rest{margin:0 0 10px;color:#404040}
 .nwatt .nw{white-space:nowrap}
 .nwatt .rest .small{color:#737373;font-size:12px;margin-top:1px}
-.nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}
+.nwatt .big.over{color:#ef4444}.nwatt .big.short{color:#3b82f6}.nwatt .big.even{color:#16a34a}
 .nwatt .leave{font-size:16px;font-weight:700;margin:2px 0 10px;color:#ef4444}
 .nwatt table{border-collapse:collapse;width:100%;font-size:12px}
 .nwatt td{padding:4px 5px;border-bottom:1px solid #e5e5e5;vertical-align:middle;white-space:nowrap}
@@ -627,18 +628,24 @@ const time = x.remote ? `${x.in} ~ ${x.out}`
 return `<tr>${d}<td>${time}</td>${leave}<td class="w">${dur(x.day)}</td><td class="r ${cls}">${dayText(x.over, x.bonus)}</td></tr>`;
 }
 
+function barGeometry(s) {
+const max = Math.max(s.standard, s.total, 1);
+const pct = (v) => Math.round((v / max) * 10000) / 100;
+const over = s.total > s.standard;
+return { stdPct: pct(s.standard), mePct: pct(s.total), state: over ? "over" : "short", markPct: over ? pct(s.standard) : null };
+}
+
 /** @param s computeMonth 결과, @param meta {isMock, adapterName, computedAt} */
 function html(s, meta = {}) {
-const max = Math.max(s.standard, s.total, 1);
-const short = s.diff < 0;
+const g = barGeometry(s);
 const lt = leaveText(s);
 const leave = lt ? `<div class="leave">${lt}</div>` : "";
 return `<div class="nwatt">
 ${meta.isMock ? `<div class="banner">⚠️ 샘플 데이터예요. 설정에서 데이터 소스를 "네이버 웍스"로 바꾸면 실제 기록을 씁니다.</div>` : ""}
 <h3>${s.month}월 근무시간 <span class="sub">${s.start} ~ ${s.end} · 근무일 ${s.workdayCount}일</span></h3>
-<div class="cmp"><span>표준 근무시간</span><div class="bar"><div class="fill std" style="width:${(s.standard / max) * 100}%"></div></div><b>${dur(s.standard)}</b></div>
-<div class="cmp"><span>내 근무시간</span><div class="bar"><div class="fill me ${short ? "short" : "over"}" style="width:${(s.total / max) * 100}%"></div></div><b>${dur(s.total)}</b></div>
-<div class="big ${s.bank < 0 ? "short" : "over"}">${bankText(s.bank)}</div>
+<div class="cmp"><span>표준 근무시간</span><div class="bar"><div class="fill std" style="width:${g.stdPct}%"></div></div><b>${dur(s.standard)}</b></div>
+<div class="cmp"><span>내 근무시간</span><div class="bar"><div class="fill me ${g.state}" style="width:${g.mePct}%"></div>${g.markPct != null ? `<div class="mark" style="left:${g.markPct}%" title="표준 근무시간"></div>` : ""}</div><b>${dur(s.total)}</b></div>
+<div class="big ${s.bank < 0 ? "short" : s.bank > 0 ? "over" : "even"}">${bankText(s.bank)}</div>
 <div class="rest"><span class="nw">${restText(s)}</span>${restDetail(s) ? `<div class="small nw">${restDetail(s)}</div>` : ""}</div>
 ${leave}
 ${s.bonusDays ? `<div class="rest">이번 달 10시간 넘긴 날 ${s.bonusDays}일 · 휴가 생김</div>` : ""}
@@ -649,7 +656,7 @@ ${s.bonusDays ? `<div class="rest">이번 달 10시간 넘긴 날 ${s.bonusDays}
 
 const errorHtml = (msg) => `<div class="nwatt"><div class="error">${esc(msg)}</div></div>`;
 
-const api = { CSS, PANEL_CSS, html, errorHtml, esc, dayText, bankText, restText, restDetail, leaveText, headText };
+const api = { CSS, PANEL_CSS, html, errorHtml, esc, barGeometry, dayText, bankText, restText, restDetail, leaveText, headText };
 root.NWRender = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);

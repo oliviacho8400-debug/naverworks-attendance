@@ -94,3 +94,36 @@
     eq((html.match(/[🔥😢✅]/gu) || []).length, 1);
   });
 })();
+
+(function () {
+  "use strict";
+  const { test, eq, ok } = globalThis.T;
+  const R = globalThis.NWRender;
+  const bars = (html) => {
+    const std = html.match(/fill std" style="width:([\d.]+)%/), me = html.match(/fill me (\w+)" style="width:([\d.]+)%/);
+    const mark = html.match(/class="mark" style="left:([\d.]+)%/);
+    return { std: +std[1], meState: me[1], me: +me[2], mark: mark ? +mark[1] : null };
+  };
+  const summary = (standard, total) => ({
+    year: 2026, month: 12, start: "2026-12-01", end: "2026-12-31", workdayCount: 22,
+    standard, total, diff: total - standard, bank: 0, remaining: Math.max(0, standard - total), left: 0, perDay: 0, rows: [],
+  });
+
+  test("비교 막대: 초과하면 내 막대 빨강·끝까지, 표준 막대는 짧아지고 표준 끝에 기준선", () => {
+    eq(R.barGeometry({ standard: 10560, total: 11880 }), { stdPct: 88.89, mePct: 100, state: "over", markPct: 88.89 });
+    const b = bars(R.html(summary(10560, 11880)));
+    eq([b.std, b.me, b.meState, b.mark], [88.89, 100, "over", 88.89]);
+    ok(b.me > b.std, "내 막대가 표준 막대보다 길다");
+  });
+
+  test("비교 막대: 미달이면 파랑, 표준 막대 100%, 기준선 없음", () => {
+    eq(R.barGeometry({ standard: 10560, total: 8270 }), { stdPct: 100, mePct: 78.31, state: "short", markPct: null });
+    const b = bars(R.html(summary(10560, 8270)));
+    eq([b.std, b.me, b.meState, b.mark], [100, 78.31, "short", null]);
+  });
+
+  test("비교 막대: 같으면 둘 다 100%, 파랑(초과 아님), 기준선 없음", () => {
+    eq(R.barGeometry({ standard: 10560, total: 10560 }), { stdPct: 100, mePct: 100, state: "short", markPct: null });
+    eq(R.barGeometry({ standard: 0, total: 0 }), { stdPct: 0, mePct: 0, state: "short", markPct: null }, "근무일 0일");
+  });
+})();
