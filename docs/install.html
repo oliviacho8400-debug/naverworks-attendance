@@ -25,6 +25,9 @@ a.bm:active{cursor:grabbing}
 kbd{border:1px solid #c9ced4;border-bottom-width:2px;border-radius:4px;padding:0 5px;font:12px ui-monospace,Consolas,monospace;background:#fff}
 #warn{display:none;color:#cf222e;font-weight:600;margin-top:10px}
 button.copy{border:1px solid #c9ced4;background:#fff;border-radius:6px;padding:1px 10px;cursor:pointer;font:inherit;font-size:13px}
+.nw{white-space:nowrap}
+.alt{line-height:1.9}
+@media (max-width:480px){.alt{font-size:12px}}
 footer{text-align:center;color:#8c959f;font-size:12px;margin-top:22px}
 </style>
 </head>
@@ -44,7 +47,8 @@ footer{text-align:center;color:#8c959f;font-size:12px;margin-top:22px}
     <div id="warn">여기서 누르지 말고 북마크바로 끌어다 놓아 주세요.</div>
     <div class="hint">북마크바가 안 보이면 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd> (Mac 은 <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>)</div>
   </div>
-  <p class="hint">끌어다 놓기가 안 되면 <button class="copy" id="copy" type="button">주소 복사</button> 후, 북마크바에서 오른쪽 클릭 → <b>페이지 추가</b> → URL 칸에 붙여 넣기. <span id="copied"></span></p>
+  <p class="hint alt"><span class="nw">끌어다 놓기가 안 되면 <button class="copy" id="copy" type="button">주소 복사</button> 후,</span> <span id="copied"></span><br>
+  <span class="nw">북마크바에서 오른쪽 클릭 → <b>페이지 추가</b> → URL 칸에 붙여 넣기.</span></p>
 </section>
 
 <section class="card">
@@ -74,7 +78,7 @@ footer{text-align:center;color:#8c959f;font-size:12px;margin-top:22px}
   <p>각자 로그인한 네이버 웍스에서 <b>자기 기록만</b> 읽어 내 브라우저 안에서 계산해요. 근태 데이터는 어디에도 보내지 않아요.</p>
 </section>
 
-<footer>버전 2026.12.24-1251 · 자동 업데이트 북마크</footer>
+<footer>버전 2026.12.24-1254 · 자동 업데이트 북마크</footer>
 </div>
 <script>
 document.getElementById("bm").addEventListener("click", function (e) {
