@@ -47,6 +47,13 @@
     check("모든 행이 한 줄 높이 (줄바꿈 없음)", Math.max(...hs) - Math.min(...hs) <= 1 && Math.max(...hs) < 30, JSON.stringify([...new Set(hs)]));
     const tbl = host.shadowRoot.querySelector("table"), body = host.shadowRoot.querySelector(".body");
     check("표가 520px 패널 안에 들어감 (가로 스크롤 없음)", tbl.getBoundingClientRect().width <= body.clientWidth && body.scrollWidth <= body.clientWidth, `${tbl.getBoundingClientRect().width} / ${body.clientWidth}`);
+    const scrollables = [...host.shadowRoot.querySelectorAll("*")].filter((el) => { const o = getComputedStyle(el); return /(auto|scroll)/.test(o.overflowY + o.overflowX); });
+    check("스크롤 영역은 패널 본문 하나", scrollables.length === 1 && scrollables[0] === body, scrollables.map((e) => e.className).join(","));
+    check("스크롤바 숨김 (폭 0)", body.offsetWidth - body.clientWidth === 0, body.offsetWidth - body.clientWidth);
+    check("가로 스크롤 없음", body.scrollWidth <= body.clientWidth && getComputedStyle(body).overflowX === "hidden");
+    body.scrollTop = 200;
+    check("휠/터치 스크롤은 동작 (내용이 길면 scrollTop 이동)", body.scrollHeight <= body.clientHeight || body.scrollTop > 0, body.scrollHeight + "/" + body.clientHeight);
+    body.scrollTop = 0;
     check("결과 칸은 시간만: +20분 / -30분 / 0분 / 휴가", text.includes("+20분") && text.includes("-30분") && text.includes("0분") && text.includes("+2시간 30분 · 휴가"));
     check("옛 표현 없음 (넘쳤어요, 모자라요, 0시간)", !/(^|[^0-9])[+-]?0시간|적립|넘쳤어요|모자라요/.test(text));
     check("진단 버튼 없음", !text.includes("진단") && !host.shadowRoot.querySelector('[data-act="diag"]'));

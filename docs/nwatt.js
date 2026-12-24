@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.24-1107"};
+const NS = {NWATT_BM_VERSION:"2026.12.24-1109"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";
@@ -578,7 +578,10 @@ font:13px system-ui,-apple-system,"Malgun Gothic",sans-serif;color:#171717;box-s
 .head .title{font-weight:600;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .head button{border:0;background:#f5f5f5;border-radius:6px;padding:3px 7px;cursor:pointer;font:inherit}
 .head button:hover{background:#e5e5e5}
-.body{flex:1;overflow:auto;padding:12px 14px}
+/* 스크롤은 패널 본문 하나만. 스크롤바는 숨기고 휠·터치 스크롤은 그대로, 가로 스크롤 없음 */
+.panel{overflow:hidden}
+.body{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 14px;scrollbar-width:none;-ms-overflow-style:none;overscroll-behavior:contain}
+.body::-webkit-scrollbar{display:none;width:0;height:0}
 .collapsed .body,.collapsed .act{display:none}
 `;
 
