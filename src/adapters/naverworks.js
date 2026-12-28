@@ -214,6 +214,8 @@
         if (total === 240) out.leave = `${side}반차`;
         else if (total === 120) out.leave = `${side}반반차`;
         else Object.assign(out, { leave: `${side}부재`, leaveMinutes: total, leaveLabel: `${side} 부재 ${label(total)}` });
+        // 오전 휴가가 끝나는 시각 (그 전에 찍은 출근은 근무로 인정하지 않음 → calc 의 effectiveIn)
+        if (side === "오전") { const ends = list.filter((a) => a.end).map((a) => a.end).sort(); if (ends.length) out.leaveEnd = ends[ends.length - 1]; } else delete out.leaveEnd;
       }
       return out;
     });

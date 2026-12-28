@@ -20,6 +20,12 @@
   const EARLIEST_OUT = "16:00"; // 퇴근은 16:00 부터 가능 (마지막 날 퇴근 안내에만 적용. 오후 휴가·조기퇴근일 예외)
   const LATEST_IN = "10:00"; // 출근은 10:00 까지 (넘으면 표에 표시만. 오전 반차·반반차 날 예외)
   const clampIn = (t) => (t && toMin(t) < EARLIEST_IN ? "08:00" : t);
+  // 실제로 인정하는 출근 시각: 08:00 이전은 08:00, 오전 휴가 날은 휴가 끝(leaveEnd) 전 출근을 휴가 끝으로
+  const effectiveIn = (r) => {
+    let t = clampIn(r.in);
+    if (t && r.leaveEnd && r.leave && r.leave.startsWith("오전") && toMin(t) < toMin(r.leaveEnd)) t = r.leaveEnd;
+    return t;
+  };
   const WD = ["일", "월", "화", "수", "목", "금", "토"];
   const isFullDay = (r) => FULL_DAY.includes(r.leave);
 
@@ -49,7 +55,7 @@
   // 실근무 = 퇴근 - 출근 - 점심 겹침 (조기퇴근일이면 퇴근 시각 보정)
   function workedMinutes(r, early) {
     if (!r || !r.in || !r.out) return 0;
-    const a = toMin(clampIn(r.in)), b = earlyOut(toMin(r.out), early);
+    const a = toMin(effectiveIn(r)), b = earlyOut(toMin(r.out), early);
     return b - a - lunchOverlap(a, b);
   }
 
@@ -75,7 +81,7 @@
     if (r && isFullDay(r)) return dayCredit(r).credit;
     if (r && !r.in && r.leave && r.leave.startsWith("오전")) return dayCredit(r, early).day;
     const credit = r ? (r.leaveMinutes != null ? r.leaveMinutes : CREDIT[r.leave] || 0) : 0;
-    const a = r && r.in ? toMin(clampIn(r.in)) : DEFAULT_IN, c = toMin(early.creditedOut);
+    const a = r && r.in ? toMin(effectiveIn(r)) : DEFAULT_IN, c = toMin(early.creditedOut);
     let worked = Math.max(0, c - a - lunchOverlap(a, c));
     if (r && r.leave && r.leave.startsWith("오후")) worked = Math.min(worked, DAY - credit);
     return worked + credit;
@@ -124,7 +130,12 @@
     const lastDay = workdays[workdays.length - 1] || null;
     const byDate = {};
     // 08:00 이전 출근은 08:00 으로 보정 (inRaw 에 원래 시각 보관)
-    for (const r of input.records || []) if (r && r.date) byDate[r.date] = r.in && clampIn(r.in) !== r.in ? { ...r, in: clampIn(r.in), inRaw: r.in } : r;
+    // 08:00 이전 출근, 오전 휴가 끝 전 출근은 인정 시각으로 보정 (inRaw 에 실제 시각, inByLeave = 휴가 때문에 보정)
+    for (const r of input.records || []) {
+      if (!r || !r.date) continue;
+      const t = r.in && effectiveIn(r);
+      byDate[r.date] = t && t !== r.in ? { ...r, in: t, inRaw: r.in, inByLeave: t === r.leaveEnd && clampIn(r.in) !== t } : r;
+    }
     // 조기퇴근일 (input.earlyLeaveDays 가 없으면 src/early-leave.js 의 기본 목록)
     const earlyList = input.earlyLeaveDays || (root.NWEarlyLeave && root.NWEarlyLeave.DEFAULT) || [];
     const earlyBy = {};
@@ -150,7 +161,7 @@
         continue;
       }
       const c = dayCredit(r, early);
-      const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, earlyDay, ...c };
+      const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, earlyDay, inByLeave: !!r.inByLeave, inRaw: r.inRaw || null, ...c };
       // 재택은 09:00~18:00 고정 (출퇴근 기록 무시)
       if (r.leave === "재택") Object.assign(base, { in: REMOTE_IN, out: REMOTE_OUT, remote: true });
       // 10:00 넘어 출근(10:01~) 표시용. 오전 반차·반반차 날, 재택·연차는 대상 아님. 근무시간 계산에는 영향 없음

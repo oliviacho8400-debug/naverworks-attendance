@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.24-1529"};
+const NS = {NWATT_BM_VERSION:"2026.12.28-1043"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";
@@ -123,6 +123,11 @@ const EARLIEST_IN = 480; // 출근은 08:00 부터 인정 (그 전에 찍어도 
 const EARLIEST_OUT = "16:00"; // 퇴근은 16:00 부터 가능 (마지막 날 퇴근 안내에만 적용. 오후 휴가·조기퇴근일 예외)
 const LATEST_IN = "10:00"; // 출근은 10:00 까지 (넘으면 표에 표시만. 오전 반차·반반차 날 예외)
 const clampIn = (t) => (t && toMin(t) < EARLIEST_IN ? "08:00" : t);
+const effectiveIn = (r) => {
+let t = clampIn(r.in);
+if (t && r.leaveEnd && r.leave && r.leave.startsWith("오전") && toMin(t) < toMin(r.leaveEnd)) t = r.leaveEnd;
+return t;
+};
 const WD = ["일", "월", "화", "수", "목", "금", "토"];
 const isFullDay = (r) => FULL_DAY.includes(r.leave);
 
@@ -148,7 +153,7 @@ return out >= e && out < c ? c : out;
 
 function workedMinutes(r, early) {
 if (!r || !r.in || !r.out) return 0;
-const a = toMin(clampIn(r.in)), b = earlyOut(toMin(r.out), early);
+const a = toMin(effectiveIn(r)), b = earlyOut(toMin(r.out), early);
 return b - a - lunchOverlap(a, b);
 }
 
@@ -169,7 +174,7 @@ function earlyExpected(r, early) {
 if (r && isFullDay(r)) return dayCredit(r).credit;
 if (r && !r.in && r.leave && r.leave.startsWith("오전")) return dayCredit(r, early).day;
 const credit = r ? (r.leaveMinutes != null ? r.leaveMinutes : CREDIT[r.leave] || 0) : 0;
-const a = r && r.in ? toMin(clampIn(r.in)) : DEFAULT_IN, c = toMin(early.creditedOut);
+const a = r && r.in ? toMin(effectiveIn(r)) : DEFAULT_IN, c = toMin(early.creditedOut);
 let worked = Math.max(0, c - a - lunchOverlap(a, c));
 if (r && r.leave && r.leave.startsWith("오후")) worked = Math.min(worked, DAY - credit);
 return worked + credit;
@@ -214,7 +219,11 @@ const workdays = Array.isArray(input.workdays) ? [...input.workdays].sort() : wo
 const standard = workdays.length * DAY;
 const lastDay = workdays[workdays.length - 1] || null;
 const byDate = {};
-for (const r of input.records || []) if (r && r.date) byDate[r.date] = r.in && clampIn(r.in) !== r.in ? { ...r, in: clampIn(r.in), inRaw: r.in } : r;
+for (const r of input.records || []) {
+if (!r || !r.date) continue;
+const t = r.in && effectiveIn(r);
+byDate[r.date] = t && t !== r.in ? { ...r, in: t, inRaw: r.in, inByLeave: t === r.leaveEnd && clampIn(r.in) !== t } : r;
+}
 const earlyList = input.earlyLeaveDays || (root.NWEarlyLeave && root.NWEarlyLeave.DEFAULT) || [];
 const earlyBy = {};
 for (const e of earlyList) earlyBy[e.date] = e;
@@ -236,7 +245,7 @@ plannedCredit: plan, plannedFull: plan >= DAY || (!!early && date > today), earl
 continue;
 }
 const c = dayCredit(r, early);
-const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, earlyDay, ...c };
+const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, earlyDay, inByLeave: !!r.inByLeave, inRaw: r.inRaw || null, ...c };
 if (r.leave === "재택") Object.assign(base, { in: REMOTE_IN, out: REMOTE_OUT, remote: true });
 base.lateIn = !!r.in && !base.remote && !isFullDay(r) && !(r.leave && r.leave.startsWith("오전")) && toMin(r.in) > toMin(LATEST_IN);
 if (inProgress(r, today)) {
@@ -545,6 +554,7 @@ delete out.leaveLabel;
 if (total === 240) out.leave = `${side}반차`;
 else if (total === 120) out.leave = `${side}반반차`;
 else Object.assign(out, { leave: `${side}부재`, leaveMinutes: total, leaveLabel: `${side} 부재 ${label(total)}` });
+if (side === "오전") { const ends = list.filter((a) => a.end).map((a) => a.end).sort(); if (ends.length) out.leaveEnd = ends[ends.length - 1]; } else delete out.leaveEnd;
 }
 return out;
 });
@@ -648,6 +658,7 @@ const CSS = `
 .nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}.nwatt td.zero{color:#a3a3a3}
 .nwatt td.l{color:#525252}.nwatt td.w{color:#404040}.nwatt td.r{text-align:right}
 .nwatt .late{color:#ea580c;font-weight:600}.nwatt .lt{color:#ea580c;font-size:11px}
+.nwatt .adj{border-bottom:1px dotted #9ca3af;cursor:help}
 .nwatt tr.muted td{color:#a3a3a3}
 .nwatt tr.today td{background:#fff7ed}
 .nwatt .foot{color:#a3a3a3;font-size:11px;margin-top:8px}
@@ -724,7 +735,8 @@ if (x.status === "missing") return `<tr class="muted">${d}<td colspan="4">${x.is
 const lateTag = x.lateIn ? `<span class="lt">10시 이후 출근</span>` : "";
 const leaveTxt = esc(tag(x.remote ? "재택" : x.leaveLabel || x.leave || ""));
 const leave = `<td class="l">${leaveTxt}${leaveTxt && lateTag ? " · " : ""}${lateTag}</td>`;
-const inT = x.lateIn ? `<span class="late">${esc(x.in)}</span>` : esc(x.in);
+const inT = x.lateIn ? `<span class="late">${esc(x.in)}</span>`
+: x.inByLeave ? `<span class="adj" title="실제 출근 ${esc(x.inRaw)} (휴가 끝 전이라 ${esc(x.in)} 부터 인정)">${esc(x.in)}</span>` : esc(x.in);
 if (x.status === "today") {
 const tip = s.leaveAtText ? (s.need <= 0 && !(s.leaveAfter && !s.canLeaveNow) ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b>${s.leaveAfter ? " 이후" : ""} 퇴근`) : "근무 중";
 return `<tr class="today">${d}<td>${inT} ~ 근무 중</td>${leave}<td></td><td class="r">${tip}</td></tr>`;
