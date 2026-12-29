@@ -41,7 +41,7 @@
   test("보상휴가 = max(0, 지금까지 초과분 - 10시간): 초과 12시간 30분 → 2시간 30분", () => {
     // 11월(지난 달) 에서 5일을 각각 +2시간 30분 → 초과 12시간 30분
     const extra = {};
-    C.workdaysInMonth(2026, 11, NOV_HOL).slice(0, 5).forEach((d) => { extra[d] = { out: "20:30" }; });
+    C.workdaysInMonth(2026, 11, NOV_HOL).slice(0, 5).forEach((d) => { extra[d] = { out: "21:30" }; });
     const s = C.computeMonth({ year: 2026, month: 11, today: "2026-12-24", holidays: NOV_HOL, records: nov(extra) });
     eq([s.bank, s.compLeave], [750, 150]);
     eq(R.compText(s), "🌴 보상휴가 2시간 30분이 추가될 거에요!");
@@ -50,7 +50,7 @@
   });
 
   test("보상휴가: 초과 9시간 → 숨김, 하루 10시간 넘은 날만으로는 생기지 않음", () => {
-    const extra = { "2026-11-02": { in: "08:00", out: "21:00" } }; // 하루 12시간 → 초과 4시간 (월 기준 10시간 안 넘음)
+    const extra = { "2026-11-02": { in: "08:00", out: "22:00" } }; // 14시간 − 휴게 2시간 = 12시간 → 초과 4시간 (월 기준 10시간 안 넘음)
     C.workdaysInMonth(2026, 11, NOV_HOL).slice(1, 6).forEach((d) => { extra[d] = { out: "19:00" }; }); // +5시간
     const s = C.computeMonth({ year: 2026, month: 11, today: "2026-12-24", holidays: NOV_HOL, records: nov(extra) });
     eq([s.bank, s.compLeave, R.compText(s)], [540, 0, ""]);
@@ -65,7 +65,7 @@
 
   test("보상휴가: 이번 달은 지난 날(지금까지) 초과분 기준", () => {
     const H = ["2026-12-25"];
-    const recs = C.workdaysInMonth(2026, 12, H).filter((d) => d < "2026-12-10").map((date) => ({ date, in: "08:00", out: "20:00" })); // 하루 +3시간 × 7일
+    const recs = C.workdaysInMonth(2026, 12, H).filter((d) => d < "2026-12-10").map((date) => ({ date, in: "08:00", out: "21:00" })); // 13시간 − 휴게 2시간 = 11시간 → 하루 +3시간 × 7일
     recs.push({ date: "2026-12-10", in: "08:00" }); // 오늘 근무 중은 제외
     const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-10", holidays: H, records: recs });
     eq([s.bank, s.compLeave], [21 * 60, 11 * 60]);

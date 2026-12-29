@@ -36,7 +36,6 @@
 .nwatt td.over{color:#ef4444;font-weight:600}.nwatt td.short{color:#3b82f6}.nwatt td.zero{color:#a3a3a3}
 .nwatt td.l{color:#525252}.nwatt td.w{color:#404040}.nwatt td.r{text-align:right}
 .nwatt .late{color:#ea580c;font-weight:600}.nwatt .lt{color:#ea580c;font-size:11px}
-.nwatt .adj{border-bottom:1px dotted #9ca3af;cursor:help}
 .nwatt tr.muted td{color:#a3a3a3}
 .nwatt tr.today td{background:#fff7ed}
 .nwatt .foot{color:#a3a3a3;font-size:11px;margin-top:8px}
@@ -128,9 +127,7 @@
     const lateTag = x.lateIn ? `<span class="lt">10시 이후 출근</span>` : "";
     const leaveTxt = esc(tag(x.remote ? "재택" : x.leaveLabel || x.leave || ""));
     const leave = `<td class="l">${leaveTxt}${leaveTxt && lateTag ? " · " : ""}${lateTag}</td>`;
-    // 오전 휴가 끝 전에 찍은 출근은 휴가 끝 시각으로 표시, 실제 찍은 시각은 마우스를 올리면 보이게 (한 줄 유지)
-    const inT = x.lateIn ? `<span class="late">${esc(x.in)}</span>`
-      : x.inByLeave ? `<span class="adj" title="실제 출근 ${esc(x.inRaw)} (휴가 끝 전이라 ${esc(x.in)} 부터 인정)">${esc(x.in)}</span>` : esc(x.in);
+    const inT = x.lateIn ? `<span class="late">${esc(x.in)}</span>` : esc(x.in);
     if (x.status === "today") {
       const tip = s.leaveAtText ? (s.need <= 0 && !(s.leaveAfter && !s.canLeaveNow) ? "지금 퇴근 OK" : `<b>${s.leaveAtText}</b>${s.leaveAfter ? " 이후" : ""} 퇴근`) : "근무 중";
       return `<tr class="today">${d}<td>${inT} ~ 근무 중</td>${leave}<td></td><td class="r">${tip}</td></tr>`;

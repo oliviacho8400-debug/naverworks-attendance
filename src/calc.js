@@ -19,8 +19,15 @@
   const EARLIEST_IN = 480; // 출근은 08:00 부터 인정 (그 전에 찍어도 08:00 출근으로 계산·표시)
   const EARLIEST_OUT = "16:00"; // 퇴근은 16:00 부터 가능 (마지막 날 퇴근 안내에만 적용. 오후 휴가·조기퇴근일 예외)
   const LATEST_IN = "10:00"; // 출근은 10:00 까지 (넘으면 표에 표시만. 오전 반차·반반차 날 예외)
+  const PM_LEAVE_OUT = { 오후반차: "12:00", 오후반반차: "14:00" }; // 오후 휴가 날 퇴근 가능 시각 (회사 기준)
   const clampIn = (t) => (t && toMin(t) < EARLIEST_IN ? "08:00" : t);
-  // 실제로 인정하는 출근 시각: 08:00 이전은 08:00, 오전 휴가 날은 휴가 끝(leaveEnd) 전 출근을 휴가 끝으로
+  // 휴게 (웍스 자동 기준): 출퇴근 간격 5시간 미만 0, 5시간 이상 1시간, 11시간 이상 2시간
+  // (가정: "실근로 10시간 이상이면 2시간" 을 휴게 1시간 뺀 실근로 기준으로 보고, 출퇴근 간격 11시간 이상에서 2시간)
+  const REST_STEPS = [[660, 120], [300, 60]];
+  const restFor = (span) => { for (const [min, rest] of REST_STEPS) if (span >= min) return rest; return 0; };
+  // 근무시간 need 를 채우려면 출퇴근 간격이 얼마여야 하나 (휴게 단계를 고려한 가장 이른 간격)
+  const spanFor = (need) => (need <= 0 ? 0 : need < 300 ? need : need + 60 < 660 ? need + 60 : need + 120);
+  // 조기퇴근일(12/31) 전용: 오전 휴가 끝 전 출근은 휴가 끝부터 (회사 일괄 처리 기준, 겹치는 시간은 뺌)
   const effectiveIn = (r) => {
     let t = clampIn(r.in);
     if (t && r.leaveEnd && r.leave && r.leave.startsWith("오전") && toMin(t) < toMin(r.leaveEnd)) t = r.leaveEnd;
@@ -52,25 +59,20 @@
     return out >= e && out < c ? c : out;
   };
 
-  // 실근무 = 퇴근 - 출근 - 점심 겹침 (조기퇴근일이면 퇴근 시각 보정)
+  // 실근무 = (퇴근 − 출근) − 휴게(웍스 기준 단계). 08:00 전 출근은 08:00.
+  // 휴가 시간대와 출퇴근이 겹쳐도 상관없이 각각 계산 (회사 기준: 휴가는 "몇 시간 썼는지"로만 봄).
+  // 조기퇴근일(12/31)만 예외: 퇴근 시각 보정 + 휴가 끝 전 출근은 휴가 끝부터 + 점심 겹침만 뺌 (회사 일괄 처리 기준)
   function workedMinutes(r, early) {
     if (!r || !r.in || !r.out) return 0;
-    const a = toMin(effectiveIn(r)), b = earlyOut(toMin(r.out), early);
-    if (pmBackToWork(r, b)) {
-      // 오후 휴가가 끝난 뒤 다시 일하고 퇴근: (휴가 시작 − 출근) + (퇴근 − 휴가 끝), 점심은 각 근무 구간에 겹칠 때만 뺌
-      const s = toMin(r.leaveStart), e = toMin(r.leaveEnd);
-      const seg = (x, y) => (y > x ? y - x - lunchOverlap(x, y) : 0);
-      return seg(a, Math.min(s, b)) + seg(Math.max(e, a), b);
+    if (early) {
+      const a = toMin(effectiveIn(r)), b = earlyOut(toMin(r.out), early);
+      return b - a - lunchOverlap(a, b);
     }
-    return b - a - lunchOverlap(a, b);
+    const span = toMin(r.out) - toMin(clampIn(r.in));
+    return span - restFor(span);
   }
 
-  // 오후 휴가(시간대를 아는 경우)가 끝난 뒤에 퇴근했나 → 그 날은 초과 인정 (휴가 끝 이전 퇴근이면 기존처럼 상한)
-  function pmBackToWork(r, outMin) {
-    return !!(r.leave && r.leave.startsWith("오후") && r.leaveStart && r.leaveEnd && outMin > toMin(r.leaveEnd));
-  }
-
-  // 하루 인정 시간. 오후 휴가는 휴가 시작이 곧 퇴근이라 (8h - 휴가) 로 상한, 오전 휴가는 초과 적립됨.
+  // 하루 인정 시간 = 휴가 시간 + 실근무. 오전·오후 휴가 모두 초과 적립됨 (상한 없음).
   // r.leaveMinutes 가 있으면 휴가 이름 대신 그 분을 인정한다 (API 의 부재 시간이 0800/0400/0200 이 아닐 때).
   // 조기퇴근일에 오전 휴가 쓰고 미출근이면 13:00 ~ creditedOut 을 근무로 인정 (반반차 2h+5h, 반차 4h+5h)
   function dayCredit(r, early) {
@@ -81,11 +83,8 @@
       worked = toMin(early.creditedOut) - LUNCH_END;
       earlyApplied = true;
     }
-    // 오후 휴가: 휴가 시작이 곧 퇴근인 경우 (8h - 휴가) 로 상한. 휴가가 끝난 뒤 다시 일하고 퇴근했으면 상한 없음 (초과 적립)
-    const back = !!(r.in && r.out && pmBackToWork(r, earlyOut(toMin(r.out), early)));
-    if (r.leave && r.leave.startsWith("오후") && !back) worked = Math.min(worked, DAY - credit);
     const day = isFullDay(r) ? credit : worked + credit;
-    return { worked, credit, day, over: day - DAY, earlyApplied, pmBack: back };
+    return { worked, credit, day, over: day - DAY, earlyApplied };
   }
 
   // 조기퇴근일에 (아직 퇴근 전이거나 미래라서) 예상되는 인정 시간: creditedOut 까지 근무한 것으로 본다.
@@ -118,8 +117,12 @@
     return out;
   }
 
-  // 출근 시각(start)에서 need 분을 더 일하려면 몇 시에 퇴근해야 하나 (점심 겹침 포함)
+  // 출근 시각(start)에서 근무 need 분을 채우려면 몇 시에 퇴근해야 하나 (휴게 단계 포함)
   function leaveTime(start, need) {
+    return start + spanFor(need);
+  }
+  // 조기퇴근일 전용 (그 날은 점심 겹침만 빼는 기존 방식): 점심 겹침을 포함한 퇴근 시각
+  function leaveTimeLunch(start, need) {
     const n = Math.max(0, need);
     let end = start + n;
     end = start + n + lunchOverlap(start, end);
@@ -142,12 +145,11 @@
     const standard = workdays.length * DAY;
     const lastDay = workdays[workdays.length - 1] || null;
     const byDate = {};
-    // 08:00 이전 출근은 08:00 으로 보정 (inRaw 에 원래 시각 보관)
-    // 08:00 이전 출근, 오전 휴가 끝 전 출근은 인정 시각으로 보정 (inRaw 에 실제 시각, inByLeave = 휴가 때문에 보정)
+    // 08:00 이전 출근은 08:00 으로 보정 (inRaw 에 원래 시각 보관). 오전 휴가 중 출근은 찍은 시각 그대로.
     for (const r of input.records || []) {
       if (!r || !r.date) continue;
-      const t = r.in && effectiveIn(r);
-      byDate[r.date] = t && t !== r.in ? { ...r, in: t, inRaw: r.in, inByLeave: t === r.leaveEnd && clampIn(r.in) !== t } : r;
+      const t = r.in && clampIn(r.in);
+      byDate[r.date] = t && t !== r.in ? { ...r, in: t, inRaw: r.in } : r;
     }
     // 조기퇴근일 (input.earlyLeaveDays 가 없으면 src/early-leave.js 의 기본 목록)
     const earlyList = input.earlyLeaveDays || (root.NWEarlyLeave && root.NWEarlyLeave.DEFAULT) || [];
@@ -174,7 +176,7 @@
         continue;
       }
       const c = dayCredit(r, early);
-      const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, earlyDay, inByLeave: !!r.inByLeave, inRaw: r.inRaw || null, ...c };
+      const base = { date, label, in: r.in || null, out: r.out || null, leave: r.leave || null, leaveLabel: r.leaveLabel || r.leave || null, earlyDay, inRaw: r.inRaw || null, ...c };
       // 재택은 09:00~18:00 고정 (출퇴근 기록 무시)
       if (r.leave === "재택") Object.assign(base, { in: REMOTE_IN, out: REMOTE_OUT, remote: true });
       // 10:00 넘어 출근(10:01~) 표시용. 오전 반차·반반차 날, 재택·연차는 대상 아님. 근무시간 계산에는 영향 없음
@@ -197,18 +199,14 @@
       const after = rows.filter((x) => x.date > today && x.status === "future").reduce((s2, x) => s2 + (x.plannedCredit || 0), 0);
       need = standard - total - (todayRow.credit || 0) - after;
       const a = toMin(todayRow.in);
-      leaveAt = leaveTime(a, need);
       const early = earlyBy[today];
+      // 조기퇴근일은 그 날 방식(점심 겹침)으로, 그 밖에는 휴게 단계(웍스 기준)로 필요한 퇴근 시각 계산
+      leaveAt = early ? leaveTimeLunch(a, need) : leaveTime(a, need);
       const pmLeave = !!(todayRow.leave && todayRow.leave.startsWith("오후"));
-      // 오후 휴가 시간대를 알고, 휴가 시작 전까지 일해도 모자라면: 휴가가 끝난 뒤 남은 만큼 더 일하고 퇴근
-      const tr = byDate[today];
-      if (pmLeave && tr.leaveStart && tr.leaveEnd && need > 0) {
-        const s = toMin(tr.leaveStart), e = toMin(tr.leaveEnd);
-        const before = Math.max(0, s - a - lunchOverlap(a, s));
-        if (need > before) leaveAt = leaveTime(Math.max(e, a), need - before);
-      }
-      // 이 시각 전에는 퇴근할 수 없음: 조기퇴근일은 그 날 규칙(earliestOut), 오후 휴가 날은 휴가 시작이 곧 퇴근이라 제한 없음
-      const minOut = early ? toMin(early.earliestOut) : pmLeave ? null : toMin(EARLIEST_OUT);
+      // 이 시각 전에는 퇴근할 수 없음: 조기퇴근일은 그 날 규칙(earliestOut),
+      // 오후 휴가 날은 회사 기준 오후 반차 12:00, 오후 반반차 14:00 부터 (16:00 제한 예외). 그 밖의 오후 부재는 제한 없음
+      const pmMin = PM_LEAVE_OUT[todayRow.leave];
+      const minOut = early ? toMin(early.earliestOut) : pmLeave ? (pmMin ? toMin(pmMin) : null) : toMin(EARLIEST_OUT);
       if (early && need > 0) {
         // 조기퇴근일: creditedOut 인정으로 다 채워지면 "earliestOut 이후 퇴근하면 돼요"
         const c = toMin(early.creditedOut);
@@ -276,7 +274,7 @@
 
   const api = {
     DAY, COMP_THRESHOLD, EARLIEST_OUT, LATEST_IN, CREDIT, LEAVE_TYPES: Object.keys(CREDIT),
-    toMin, hm, dur, clock, lunchOverlap, workedMinutes, dayCredit,
+    toMin, hm, dur, clock, lunchOverlap, restFor, workedMinutes, dayCredit,
     monthRange, workdaysInMonth, leaveTime, computeMonth, earlyExpected, recentMonths,
   };
   root.NWCalc = api;

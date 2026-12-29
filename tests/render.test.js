@@ -76,7 +76,7 @@
     const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-24", holidays: DEC_HOL,
       records: [
         { date: "2026-12-01", in: "09:00", out: "18:20" }, { date: "2026-12-02", in: "09:00", out: "17:00" },
-        { date: "2026-12-03", in: "08:00", out: "19:30" }, { date: "2026-12-04", in: "09:00", out: "18:00" },
+        { date: "2026-12-03", in: "08:00", out: "20:30" }, { date: "2026-12-04", in: "09:00", out: "18:00" },
       ] });
     const table = R.html(s).split("<table>")[1];
     ok(table.includes('class="r over">+20분<'), "넘친 날 +20분 빨강");
