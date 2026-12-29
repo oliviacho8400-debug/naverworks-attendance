@@ -142,7 +142,43 @@
     eq([m.leave, m.leaveEnd], ["오전반반차", "10:30"]);
     const [p] = N.applyAbsences([{ date: "2026-12-01", workday: true, in: "08:30", out: "13:30" }],
       [{ date: "2026-12-01", kind: "연차", minutes: 240, start: "13:30", end: "17:30" }]);
-    eq([p.leave, p.leaveEnd], ["오후반차", undefined], "오후 휴가는 leaveEnd 없음");
+    eq([p.leave, p.leaveStart, p.leaveEnd], ["오후반차", "13:30", "17:30"], "오후 휴가도 시간대를 남김 (휴가 뒤 다시 일한 경우 계산용)");
+  });
+
+  // 오후 휴가가 끝난 뒤 다시 일하고 퇴근하면 초과 적립
+  const pmDay = (rec) => C.computeMonth({ year: 2026, month: 12, today: "2026-12-02", holidays: H, ...NO_EARLY,
+    records: [{ date: "2026-12-01", ...rec }] }).rows[0];
+
+  test("12:00~16:00 오후반차 + 09:10 출근 + 17:39 퇴근 → 8시간 29분 (+29분 적립)", () => {
+    const r = pmDay({ in: "09:10", out: "17:39", leave: "오후반차", leaveStart: "12:00", leaveEnd: "16:00" });
+    eq([r.worked, r.day, r.over, r.pmBack], [269, 509, 29, true], "09:10~12:00 2h50m + 16:00~17:39 1h39m, 점심은 휴가 안이라 안 뺌");
+    ok(R.dayText(r.over) === "+29분");
+  });
+
+  test("14:00~18:00 오후반차 + 13:12 퇴근 → 8시간, + 14:05 퇴근 → 8시간 (적립 없음)", () => {
+    eq(pmDay({ in: "08:00", out: "13:12", leave: "오후반차", leaveStart: "14:00", leaveEnd: "18:00" }).day, 480);
+    const r = pmDay({ in: "08:00", out: "14:05", leave: "오후반차", leaveStart: "14:00", leaveEnd: "18:00" });
+    eq([r.day, r.over, r.pmBack], [480, 0, false]);
+  });
+
+  test("16:00~18:00 오후반반차 + 15:50 퇴근 → 적립 없음", () => {
+    const r = pmDay({ in: "09:00", out: "15:50", leave: "오후반반차", leaveStart: "16:00", leaveEnd: "18:00" });
+    ok(r.over <= 0 && !r.pmBack, `over=${r.over}`);
+  });
+
+  test("오후 휴가 시간대를 모르면 기존대로 상한 (18:30 퇴근이어도 적립 없음)", () => {
+    eq(pmDay({ in: "08:00", out: "18:30", leave: "오후반차" }).day, 480);
+  });
+
+  test("마지막 출근일 + 12:00~16:00 오후반차: 휴가 전 근무로 모자라면 휴가 끝난 뒤 남은 만큼, 16시 제한 예외 유지", () => {
+    const base = C.workdaysInMonth(2026, 12, H).filter((d) => d < "2026-12-31").map((date) => ({ date, in: "09:00", out: "18:00" }));
+    base[0].out = "17:00"; // 12/1 -1시간 → 오늘 5시간 필요
+    const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-31", holidays: H, ...NO_EARLY,
+      records: [...base, { date: "2026-12-31", in: "09:00", leave: "오후반차", leaveStart: "12:00", leaveEnd: "16:00" }] });
+    eq([s.need, s.leaveAtText, s.leaveAfter], [300, "18:00", false], "09:00~12:00 3시간 + 16:00~18:00 2시간");
+    const t = C.computeMonth({ year: 2026, month: 12, today: "2026-12-31", holidays: H, ...NO_EARLY,
+      records: [...base.map((x, i) => (i === 0 ? { ...x, out: "18:00" } : x)), { date: "2026-12-31", in: "09:00", leave: "오후반차", leaveStart: "14:00", leaveEnd: "18:00" }] });
+    eq([t.need, t.leaveAtText, t.leaveAfter], [240, "14:00", false], "휴가 전에 다 채우면 그 시각 (16시 제한 예외)");
   });
   test("출근 10:00: 10:00 정상, 10:01 표시, 오전 반반차 10:30 정상", () => {
     const s = C.computeMonth({ year: 2026, month: 12, today: "2026-12-04", holidays: H, ...NO_EARLY, records: [

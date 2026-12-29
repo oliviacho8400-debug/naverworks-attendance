@@ -56,7 +56,18 @@
   function workedMinutes(r, early) {
     if (!r || !r.in || !r.out) return 0;
     const a = toMin(effectiveIn(r)), b = earlyOut(toMin(r.out), early);
+    if (pmBackToWork(r, b)) {
+      // 오후 휴가가 끝난 뒤 다시 일하고 퇴근: (휴가 시작 − 출근) + (퇴근 − 휴가 끝), 점심은 각 근무 구간에 겹칠 때만 뺌
+      const s = toMin(r.leaveStart), e = toMin(r.leaveEnd);
+      const seg = (x, y) => (y > x ? y - x - lunchOverlap(x, y) : 0);
+      return seg(a, Math.min(s, b)) + seg(Math.max(e, a), b);
+    }
     return b - a - lunchOverlap(a, b);
+  }
+
+  // 오후 휴가(시간대를 아는 경우)가 끝난 뒤에 퇴근했나 → 그 날은 초과 인정 (휴가 끝 이전 퇴근이면 기존처럼 상한)
+  function pmBackToWork(r, outMin) {
+    return !!(r.leave && r.leave.startsWith("오후") && r.leaveStart && r.leaveEnd && outMin > toMin(r.leaveEnd));
   }
 
   // 하루 인정 시간. 오후 휴가는 휴가 시작이 곧 퇴근이라 (8h - 휴가) 로 상한, 오전 휴가는 초과 적립됨.
@@ -70,9 +81,11 @@
       worked = toMin(early.creditedOut) - LUNCH_END;
       earlyApplied = true;
     }
-    if (r.leave && r.leave.startsWith("오후")) worked = Math.min(worked, DAY - credit);
+    // 오후 휴가: 휴가 시작이 곧 퇴근인 경우 (8h - 휴가) 로 상한. 휴가가 끝난 뒤 다시 일하고 퇴근했으면 상한 없음 (초과 적립)
+    const back = !!(r.in && r.out && pmBackToWork(r, earlyOut(toMin(r.out), early)));
+    if (r.leave && r.leave.startsWith("오후") && !back) worked = Math.min(worked, DAY - credit);
     const day = isFullDay(r) ? credit : worked + credit;
-    return { worked, credit, day, over: day - DAY, earlyApplied };
+    return { worked, credit, day, over: day - DAY, earlyApplied, pmBack: back };
   }
 
   // 조기퇴근일에 (아직 퇴근 전이거나 미래라서) 예상되는 인정 시간: creditedOut 까지 근무한 것으로 본다.
@@ -187,6 +200,13 @@
       leaveAt = leaveTime(a, need);
       const early = earlyBy[today];
       const pmLeave = !!(todayRow.leave && todayRow.leave.startsWith("오후"));
+      // 오후 휴가 시간대를 알고, 휴가 시작 전까지 일해도 모자라면: 휴가가 끝난 뒤 남은 만큼 더 일하고 퇴근
+      const tr = byDate[today];
+      if (pmLeave && tr.leaveStart && tr.leaveEnd && need > 0) {
+        const s = toMin(tr.leaveStart), e = toMin(tr.leaveEnd);
+        const before = Math.max(0, s - a - lunchOverlap(a, s));
+        if (need > before) leaveAt = leaveTime(Math.max(e, a), need - before);
+      }
       // 이 시각 전에는 퇴근할 수 없음: 조기퇴근일은 그 날 규칙(earliestOut), 오후 휴가 날은 휴가 시작이 곧 퇴근이라 제한 없음
       const minOut = early ? toMin(early.earliestOut) : pmLeave ? null : toMin(EARLIEST_OUT);
       if (early && need > 0) {

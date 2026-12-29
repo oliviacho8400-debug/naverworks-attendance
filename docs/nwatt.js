@@ -1,5 +1,5 @@
 (function(){
-const NS = {NWATT_BM_VERSION:"2026.12.28-1043"};
+const NS = {NWATT_BM_VERSION:"2026.12.29-0919"};
 const globalThis = NS; // eslint-disable-line no-shadow-restricted-names
 const chrome = (() => {
 const KEY = "nwatt.bm";
@@ -154,7 +154,16 @@ return out >= e && out < c ? c : out;
 function workedMinutes(r, early) {
 if (!r || !r.in || !r.out) return 0;
 const a = toMin(effectiveIn(r)), b = earlyOut(toMin(r.out), early);
+if (pmBackToWork(r, b)) {
+const s = toMin(r.leaveStart), e = toMin(r.leaveEnd);
+const seg = (x, y) => (y > x ? y - x - lunchOverlap(x, y) : 0);
+return seg(a, Math.min(s, b)) + seg(Math.max(e, a), b);
+}
 return b - a - lunchOverlap(a, b);
+}
+
+function pmBackToWork(r, outMin) {
+return !!(r.leave && r.leave.startsWith("오후") && r.leaveStart && r.leaveEnd && outMin > toMin(r.leaveEnd));
 }
 
 function dayCredit(r, early) {
@@ -165,9 +174,10 @@ if (early && !r.in && r.leave && r.leave.startsWith("오전")) {
 worked = toMin(early.creditedOut) - LUNCH_END;
 earlyApplied = true;
 }
-if (r.leave && r.leave.startsWith("오후")) worked = Math.min(worked, DAY - credit);
+const back = !!(r.in && r.out && pmBackToWork(r, earlyOut(toMin(r.out), early)));
+if (r.leave && r.leave.startsWith("오후") && !back) worked = Math.min(worked, DAY - credit);
 const day = isFullDay(r) ? credit : worked + credit;
-return { worked, credit, day, over: day - DAY, earlyApplied };
+return { worked, credit, day, over: day - DAY, earlyApplied, pmBack: back };
 }
 
 function earlyExpected(r, early) {
@@ -266,6 +276,12 @@ const a = toMin(todayRow.in);
 leaveAt = leaveTime(a, need);
 const early = earlyBy[today];
 const pmLeave = !!(todayRow.leave && todayRow.leave.startsWith("오후"));
+const tr = byDate[today];
+if (pmLeave && tr.leaveStart && tr.leaveEnd && need > 0) {
+const s = toMin(tr.leaveStart), e = toMin(tr.leaveEnd);
+const before = Math.max(0, s - a - lunchOverlap(a, s));
+if (need > before) leaveAt = leaveTime(Math.max(e, a), need - before);
+}
 const minOut = early ? toMin(early.earliestOut) : pmLeave ? null : toMin(EARLIEST_OUT);
 if (early && need > 0) {
 const c = toMin(early.creditedOut);
@@ -554,7 +570,10 @@ delete out.leaveLabel;
 if (total === 240) out.leave = `${side}반차`;
 else if (total === 120) out.leave = `${side}반반차`;
 else Object.assign(out, { leave: `${side}부재`, leaveMinutes: total, leaveLabel: `${side} 부재 ${label(total)}` });
-if (side === "오전") { const ends = list.filter((a) => a.end).map((a) => a.end).sort(); if (ends.length) out.leaveEnd = ends[ends.length - 1]; } else delete out.leaveEnd;
+const starts = list.filter((a) => a.start).map((a) => a.start).sort(), ends = list.filter((a) => a.end).map((a) => a.end).sort();
+delete out.leaveStart; delete out.leaveEnd;
+if (starts.length) out.leaveStart = starts[0];
+if (ends.length) out.leaveEnd = ends[ends.length - 1];
 }
 return out;
 });
